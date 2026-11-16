@@ -1,5 +1,5 @@
 import { captureNativePromptScope } from './native-prompt-scope.js';
-import { readNativePromptRequestSource } from '../native-prewait.js';
+import { readNativePromptRequestSource, isDeathReturnCardEnabled } from '../native-prewait.js';
 export { installNativePromptScopeForEntry } from './native-prompt-scope.js';
 import { describeRequest } from './algorithm.js';
 import { projectRequest } from './three-layer.js';
@@ -28,7 +28,7 @@ function setStatus(available, code) {
 }
 
 export async function deathReturnPromptInterceptorV1(coreChat, contextSize, abort, type) {
-    if (!enabled || globalThis[ownerKey] !== owner) return;
+    if (!enabled || !isDeathReturnCardEnabled() || globalThis[ownerKey] !== owner) return;
     if (!coreChat || (typeof coreChat !== 'object' && typeof coreChat !== 'function')) return;
     if (processedRequests.get(coreChat) === requestEpoch) return;
     processedRequests.set(coreChat, requestEpoch);

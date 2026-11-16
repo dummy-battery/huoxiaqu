@@ -1,6 +1,6 @@
 // 真实 Generate 入口的单一接线：激活 + 清单声明 + 每请求最多一次派发。
 import { activate, beginRequestEpoch as beginPromptRequestEpoch, endRequestEpoch as endPromptRequestEpoch } from './prompt-runtime.js';
-import { beginRequestEpoch as beginDepthRequestEpoch, endRequestEpoch as endDepthRequestEpoch, clearReorderMap, restoreRegisteredInChatPrompts, sweepRegisteredInChatPrompts, markRequestIntercepted, wasRequestIntercepted, reorderMapStatus, worldInfoDepthBridgeStatus } from './depth-bridge.js';
+import { beginRequestEpoch as beginDepthRequestEpoch, endRequestEpoch as endDepthRequestEpoch, clearReorderMap, restoreRegisteredInChatPrompts, sweepRegisteredInChatPrompts, markRequestIntercepted, wasRequestIntercepted, reorderMapStatus, worldInfoDepthBridgeStatus, installWorldInfoDepthBridge, mapInChatPromptDepth, reorderedIndexToNativeMessageUid } from './depth-bridge.js';
 
 export const INTERCEPTOR_KEY = 'deathReturnPromptInterceptorV1';
 export const INTERCEPTOR_MANIFEST = Object.freeze({ display_name: 'Death Return Prompt Order', generate_interceptor: INTERCEPTOR_KEY, version: '0.1.0' });
@@ -17,6 +17,11 @@ export function installDeathReturnPromptEntry(options = {}) {
     try {
         counts.activationCalls++;
         activate(typeof options.lifecycle === 'function' ? options.lifecycle : null);
+        installWorldInfoDepthBridge({ version: 1, locate(entry) {
+            const mapped = mapInChatPromptDepth(true, entry?.depth);
+            const identity = mapped.state === 'ok' ? reorderedIndexToNativeMessageUid(mapped.projected) : null;
+            return identity === null ? null : { identity };
+        } });
         installation = Object.freeze({ ok: true, code: 'DEATH_RETURN_ENTRY_INSTALLED', interceptorKey: INTERCEPTOR_KEY, manifest: INTERCEPTOR_MANIFEST });
     } catch (error) {
         installation = Object.freeze({ ok: false, code: String(error?.message ?? 'DEATH_RETURN_ENTRY_INSTALL_FAILED'), rolledBack: true });

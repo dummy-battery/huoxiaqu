@@ -1,0 +1,4 @@
+export const originalSha='3759d0c8b9f82c67a606afae11de9a90e3ee4e63298ef622b89ac9127eb77047';
+export const candidateSha="811d95f723ad830410dc9a8374fb65acad4aad70a602c062ced77dedf6e5e8a8";
+export const originalBytes=573245;
+export const candidateBytes=577381;

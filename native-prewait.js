@@ -1,3 +1,17 @@
+export function isDeathReturnCardEnabled() {
+    try {
+        const trees = globalThis.TavernHelper?.getScriptTrees({ type: 'character' });
+        const enabled = nodes => Array.isArray(nodes) && nodes.some(node => {
+            if (!node || node.enabled === false) return false;
+            if (node.type === 'folder') return enabled(node.scripts);
+            return node.type === 'script' && node.enabled === true
+                && (node.id === '4f7422db-43fc-4e79-b793-472ba5a65912'
+                    || node.name === '活下去运行入口' || node.name === '死亡回归联合运行入口');
+        });
+        return enabled(trees);
+    } catch { return false; }
+}
+
 let binding = null, current = null, serial = 0;
 const historicalResumes=new WeakMap(),historicalRequests=new WeakMap();
 const promptOperations = new WeakMap(), promptRequests = new WeakMap();
@@ -132,31 +146,18 @@ function borrowEntryBinding(installed,enabled,role){
     installed.leases.set(token,{enabled,role});let released=false;
     return ()=>{if(released)return;released=true;installed.leases.delete(token);if(binding===installed&&globalThis.document===page&&!installed.leases.size)installed.release();};
 }
-function outsideEntryCard(installed, request) {
-    try {
-        const target = installed.target, scope = request.readScope(), ctx = globalThis.SillyTavern?.getContext?.();
-        if (!target || target.group !== null || scope.group !== (ctx.groupId ?? null)
-            || target.character === null || typeof target.avatar !== 'string' || !target.avatar
-            || target.page !== globalThis.document || scope.page !== target.page
-            || scope.chat !== ctx.chat || scope.metadata !== ctx.chatMetadata || scope.chatId !== ctx.getCurrentChatId()) return false;
-        if (scope.group === null) {
-            if (scope.character == null || typeof scope.avatar !== 'string' || !scope.avatar
-                || scope.character !== ctx.characterId || scope.avatar !== ctx.characters?.[ctx.characterId]?.avatar
-                || scope.character === target.character || scope.avatar === target.avatar) return false;
-        } else if (typeof scope.group !== 'string' || !scope.group.length) return false;
-        const active = target.page.documentElement?.__deathReturnLedgerOwners?.active;
-        if (active && active !== installed.owner && active.alive() === true) return false;
-        return true;
-    } catch { return false; }
-}
 export function runNativePrewait(request, operation, parent = null) {
+    if (!isDeathReturnCardEnabled()) return parent ? refuse('PREWAIT_OPERATION_DISABLED') : operation(null);
+    // Native background generation has no ordinary narrative source to settle.
+    // Parent capabilities and every non-quiet route keep the normal prewait gate.
+    if (parent === null && request.route === 'Generate' && request.type === 'quiet'
+        && request.dryRun === false && request.automatic === false && request.byAutoMode === false) return operation(null);
     const installed = binding;
     if (!installed) return parent ? refuse('PREWAIT_BINDING_RETIRED') : operation(null);
     const enabled = installed.enabled();
     if (enabled === false) return parent ? refuse('PREWAIT_OPERATION_DISABLED') : operation(null);
     if (enabled !== true) return refuse('PREWAIT_ENABLED_UNPROVEN');
     if (request.dryRun && !parent) return operation(null);
-    if (!parent && outsideEntryCard(installed, request)) return operation(null);
     if (installed.ownerCurrent() !== true) return refuse('PREWAIT_OWNER_RETIRED');
     const bridge = installed.getBridge();
     if (!bridge || bridge.version !== 1 || bridge.operationVersion !== 1 || !Object.isFrozen(bridge)
@@ -211,7 +212,7 @@ export function cleanupNativePrewaitMember(node, select) {
 
 // Intercept signed history before native mutates a selected page.
 export async function prepareNativeHistoricalReroll(node, request) {
-    if (!binding?.entry || binding.enabled() !== true) return {handled:false};
+    if (!isDeathReturnCardEnabled() || !binding?.entry || binding.enabled() !== true) return {handled:false};
     if (binding.ownerCurrent() !== true) return {...refuse('BRANCH_OWNER_EXPIRED'),handled:true};
     const runtime=binding.entry.getRuntime(),ctx=runtime.context(),owner=runtime.ledger,target=ctx.chat[request.targetIndex],id=target?.extra?.deathReturnPrompt;
     if (!id) return {handled:false};

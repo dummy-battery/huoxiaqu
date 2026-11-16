@@ -29,6 +29,7 @@ function retireIfExpired() {
 }
 function installFromActualProducer() {
     retireIfExpired();
+    if (!helper.isDeathReturnCardEnabled()) return result(true, 'NATIVE_BOOTSTRAP_CARD_DISABLED');
     if (cleanupPending) return result(false, 'NATIVE_BOOTSTRAP_CLEANUP_PENDING');
     const source = globalThis.document?.documentElement?.[slot];
     if (!source) return result(false, 'NATIVE_BOOTSTRAP_ENTRY_HANDOFF_UNPROVEN');
@@ -45,7 +46,7 @@ function installFromActualProducer() {
             return result(false, 'NATIVE_BOOTSTRAP_ACTUAL_READY_UNPROVEN');
         record = {source, view, owner:view.getRuntime().ledger, bridge:view.getNativePrewaitBridge(), retired:false, stopHelper:null, stopScope:null};
         // Provenance is the admitted actual-entry producer path, not this shape check.
-        record.stopHelper = helper.installNativePrewaitForEntry(view, () => extensionIntent === 'disabled' ? false : true);
+        record.stopHelper = helper.installNativePrewaitForEntry(view, () => extensionIntent !== 'disabled' && helper.isDeathReturnCardEnabled());
     } catch (error) { return result(false, 'NATIVE_BOOTSTRAP_HELPER_REFUSED', {cause:String(error.message)}); }
     try {
         record.stopScope = prompt.installNativePromptScopeForEntry(record.view);

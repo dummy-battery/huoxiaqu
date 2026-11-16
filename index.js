@@ -1,10 +1,16 @@
 import { isGenerating, setSendButtonState } from '../../../../script.js';
 import { readFloorMark } from './floor-marks.mjs';
+import { isDeathReturnCardEnabled } from './native-prewait.js';
 import { getRegexedString, regex_placement } from '../../regex/engine.js';
 import { projectNativeFloors } from './native-floor-projector.mjs';
+import { describeRequest } from './runtime/source/modules/sol-prompt/extension-candidate/algorithm.js';
+import { projectManagedNativeRequest } from './runtime/return-scene-projection.mjs';
+import { deleteItemizedPromptForMessage } from '../../../itemized-prompts.js';
 
 const functionKey = 'huoxiaquNativeFloorInterceptor';
-const seen = new WeakSet();
+const extensionBaseKey = Symbol.for('huoxiaqu.extension-base.v1');
+const extensionBase = new URL('./', import.meta.url).href;
+const seen = new WeakMap();
 let installed = false;
 let lastStatus = { available: false, code: 'FLOOR_NOT_RUN' };
 
@@ -13,34 +19,68 @@ function contextStillSame(ctx, chatId, chat, metadata, sources) {
   return now?.getCurrentChatId?.() === chatId && now.chat === chat && now.chatMetadata === metadata
     && now.chat.length === sources.length
     && sources.every((source, i) => now.chat[i] === source.row && source.row.mes === source.text
-      && (source.row.swipe_id ?? 0) === source.page && source.row.extra === source.extra);
+      && (source.row.swipe_id ?? 0) === source.page && source.row.extra === source.extra
+      && source.row.is_system === source.hidden && JSON.stringify(source.row.extra?.deathReturnPrompt) === source.identity);
 }
 
 export function huoxiaquNativeFloorInterceptor(coreChat, contextSize, abort, type) {
-  if (!installed || !Array.isArray(coreChat) || seen.has(coreChat)) return;
-  seen.add(coreChat);
+  if (!installed || !isDeathReturnCardEnabled() || !Array.isArray(coreChat)) return;
   const ctx = globalThis.SillyTavern?.getContext?.();
   if (!Array.isArray(ctx?.chat)) return;
+  const managed = !!ctx.chatMetadata?.deathReturnLedger;
+  const prior = seen.get(coreChat);
+  if (prior) {
+    if (contextStillSame(ctx, prior.chatId, prior.chat, prior.metadata, prior.sources)
+        && ctx.chatMetadata?.deathReturnLedger?.revision === prior.ledgerRevision) return;
+    lastStatus = { available: false, code: 'FLOOR_REENTRY_CONTEXT_CHANGED' };
+    if (managed || prior.managed) abort(true);
+    return;
+  }
   const chatId = ctx.getCurrentChatId?.(), chat = ctx.chat, metadata = ctx.chatMetadata;
-  const sources = chat.map(row => ({ row, text: row.mes, page: row.swipe_id ?? 0, extra: row.extra }));
+  const ledgerRevision = metadata?.deathReturnLedger?.revision;
+  const sources = chat.map(row => ({ row, text: row.mes, page: row.swipe_id ?? 0, extra: row.extra,
+    hidden: row.is_system, identity: JSON.stringify(row.extra?.deathReturnPrompt) }));
+  const refuse = code => { lastStatus = { available: false, code }; if (managed) abort(true); };
   try {
-    const result = projectNativeFloors(coreChat, ctx, { type,
-      formatHidden: (row, depth) => getRegexedString(row.mes,
-        row.is_user ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT,
-        { isPrompt: true, depth }) });
-    if (!contextStillSame(ctx, chatId, chat, metadata, sources)) {
-      lastStatus = { available: false, code: 'FLOOR_CONTEXT_CHANGED' };
-      return;
+    let result;
+    if (managed) {
+      if (!['normal', 'regenerate', 'continue', 'swipe'].includes(type)) return;
+      const provider = globalThis.deathReturnPromptProviderV1;
+      if (typeof provider !== 'function') return refuse('FLOOR_LEDGER_PROVIDER_MISSING');
+      const visible = chat.filter(row => !row.is_system), indices = new Set();
+      for (const raw of coreChat) {
+        const source = visible[raw.index];
+        if (!Number.isSafeInteger(raw.index) || indices.has(raw.index) || !source || source.extra !== raw.extra
+            || source.is_user !== raw.is_user || source.name !== raw.name || source.send_date !== raw.send_date
+            || (source.swipe_id ?? 0) !== (raw.swipe_id ?? 0)) return refuse('FLOOR_NATIVE_SOURCE_CHANGED');
+        indices.add(raw.index);
+      }
+      const requestRows = coreChat.filter(row => !row.extra?.[Symbol.for('ignore')]);
+      const proof = provider({ schemaVersion: 1, chatId, type: type === 'swipe' ? 'regenerate' : type,
+        request: describeRequest(requestRows) });
+      result = projectManagedNativeRequest(requestRows, proof, type);
+      if (globalThis.deathReturnPromptProviderV1 !== provider) return refuse('FLOOR_LEDGER_PROVIDER_CHANGED');
+    } else {
+      result = projectNativeFloors(coreChat, ctx, { type,
+        formatHidden: (row, depth) => getRegexedString(row.mes,
+          row.is_user ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT,
+          { isPrompt: true, depth }) });
     }
+    if (!contextStillSame(ctx, chatId, chat, metadata, sources)
+        || metadata?.deathReturnLedger?.revision !== ledgerRevision) return refuse('FLOOR_CONTEXT_CHANGED');
     lastStatus = { available: result.available, code: result.code };
-    if (result.available) coreChat.splice(0, coreChat.length, ...result.rows);
+    if (result.available) {
+      coreChat.splice(0, coreChat.length, ...result.rows);
+      seen.set(coreChat, { chatId, chat, metadata, sources, ledgerRevision, managed });
+    } else if (managed) abort(true);
   } catch (error) {
-    lastStatus = { available: false, code: 'FLOOR_PROJECTION_ERROR' };
+    refuse('FLOOR_PROJECTION_ERROR');
     console.warn('[活下去]', String(error?.message ?? error));
   }
 }
 
 export async function prepareNativeRecompute(type, detail = {}) {
+  if (!isDeathReturnCardEnabled()) return { ok: true, code: 'RETURN_UNDO_NOT_APPLICABLE' };
   const ctx = globalThis.SillyTavern?.getContext?.();
   const special = ctx?.chatMetadata?.死亡回归事务?.entries?.length
     || ['regenerate', 'delete'].includes(type) && ctx?.chat?.some(row => row?.extra?.回归存档点 === true);
@@ -75,10 +115,11 @@ let transactionGenerationEpoch = 0;
 let transactionEventBus = null;
 const nativeGenerationObserved = () => { transactionGenerationEpoch++; };
 function transactionCardContext(ctx) {
-  return !!ctx?.chatMetadata?.死亡回归存档 && Array.isArray(ctx.chat);
+  return isDeathReturnCardEnabled() && Array.isArray(ctx?.chat);
 }
 function transactionAffected(ctx, kind) {
   if (!transactionCardContext(ctx)) return false;
+  if (ctx.chatMetadata?.deathReturnLedger) return true;
   const entries = ctx.chatMetadata.死亡回归事务?.entries;
   const last = Array.isArray(entries) ? entries.at(-1) : null;
   if (kind === 'regenerate') {
@@ -110,6 +151,47 @@ export async function onNativeTransactionClick(event) {
   transactionSendOwner = sendOwner; globalThis[transactionSendOwnerKey] = sendOwner;
   transactionClickBusy = true; setSendButtonState(true);
   try {
+    if (metadata.deathReturnLedger) {
+      const owner = document.documentElement?.__deathReturnLedgerOwners?.active;
+      if (!owner?.alive?.() || owner.provider !== globalThis.deathReturnPromptProviderV1)
+        throw Error('NATIVE_TRANSACTION_OWNER_UNPROVEN');
+      if (kind === 'regenerate') {
+        if (typeof owner.waitForConfirmedRequest !== 'function' || typeof ctx.generate !== 'function')
+          throw Error('NATIVE_REGENERATE_PROVIDER_MISSING');
+        const ready = await owner.waitForConfirmedRequest('regenerate', {});
+        if (!ready?.ok || !same() || !owner.alive() || owner.provider !== globalThis.deathReturnPromptProviderV1)
+          throw Error(ready?.reason ?? ready?.code ?? 'NATIVE_REGENERATE_PREFLIGHT_REFUSED');
+        handoffTransactionSendOwner(sendOwner);
+        await ctx.generate('regenerate', {});
+        return;
+      }
+      const orderedSelection = [...new Set(selected)].sort((a, b) => a - b);
+      if (orderedSelection.length !== chat.length - deleteFrom
+          || orderedSelection.some((index, offset) => index !== deleteFrom + offset))
+        throw Error('NATIVE_DELETE_CONTIGUOUS_TAIL_REQUIRED');
+      if (typeof owner.deleteNativeTailV1 !== 'function' || !Number.isSafeInteger(deleteFrom) || deleteFrom < 0)
+        throw Error('NATIVE_DELETE_OWNER_OR_RANGE_UNPROVEN');
+      const sources = chat.slice(deleteFrom).map(row => ({ uid: row.extra?.deathReturnPrompt?.uid,
+        revision: row.extra?.deathReturnPrompt?.revision, swipeId: row.swipe_id ?? null }));
+      const oldLength = chat.length;
+      const receipt = await owner.deleteNativeTailV1({ fromIndex: deleteFrom, chat, metadata, chatId: id, sources });
+      if (!receipt?.ok || receipt.confirmed !== true || receipt.status !== 'committed')
+        throw Error(receipt?.reason ?? receipt?.code ?? 'NATIVE_DELETE_UNCONFIRMED');
+      if (!same() || receipt.fromIndex !== deleteFrom || chat.length !== deleteFrom)
+        throw Error('NATIVE_DELETE_PUBLICATION_CHANGED');
+      for (let index = deleteFrom; index < oldLength; index++) deleteItemizedPromptForMessage(index);
+      for (const node of document.querySelectorAll('#chat > .mes[mesid]')) {
+        if (Number(node.getAttribute('mesid')) >= deleteFrom) node.remove();
+      }
+      document.getElementById('dialogue_del_mes_cancel')?.click();
+      const remaining = [...document.querySelectorAll('#chat > .mes')];
+      for (const node of remaining) node.classList.remove('last_mes');
+      remaining.at(-1)?.classList.add('last_mes');
+      ctx.swipe?.refresh?.();
+      if (ctx.eventSource && ctx.eventTypes?.MESSAGE_DELETED)
+        await ctx.eventSource.emit(ctx.eventTypes.MESSAGE_DELETED, chat.length);
+      return;
+    }
     const receipt = await prepareNativeRecompute(kind, { deleteFrom });
     if (!receipt?.ok) throw Error(receipt?.code ?? 'RETURN_UNDO_UNCONFIRMED');
     if (!same()) throw Error('RETURN_UNDO_UI_SOURCE_CHANGED');
@@ -124,7 +206,8 @@ export async function onNativeTransactionClick(event) {
     await ctx.generate('regenerate', {});
   } catch (error) {
     console.warn('[活下去] 原生回归操作已停止：' + String(error?.message ?? error));
-    try { globalThis.toastr?.warning('这次回归记录暂时无法安全重算，操作已停止。'); } catch {}
+    try { globalThis.toastr?.warning(kind === 'delete' ? '这次删除暂时无法安全完成，操作已停止。'
+      : '这次回归记录暂时无法安全重算，操作已停止。'); } catch {}
   } finally {
     releaseTransactionSendOwner(sendOwner);
     transactionClickBusy = false;
@@ -150,6 +233,7 @@ export function activate() {
   const existing = globalThis[functionKey];
   if (existing && existing !== huoxiaquNativeFloorInterceptor) throw Error('FLOOR_INTERCEPTOR_ALREADY_REGISTERED');
   globalThis[functionKey] = huoxiaquNativeFloorInterceptor;
+  globalThis[extensionBaseKey] = extensionBase;
   installTransactionClick();
   installed = true;
 }
@@ -157,6 +241,7 @@ export function dispose() {
   installed = false;
   disposeTransactionClick();
   if (globalThis[functionKey] === huoxiaquNativeFloorInterceptor) delete globalThis[functionKey];
+  if (globalThis[extensionBaseKey] === extensionBase) delete globalThis[extensionBaseKey];
 }
 activate();
 globalThis.addEventListener?.('pagehide', dispose, { once: true });
