@@ -114,8 +114,7 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
         ||l.records.slice(0,end).some(r=>r.kind!=='checkpoint')||l.records.slice(end).some(r=>r.kind!=='ordinary'))
         throw Error('opening-reselect-window-closed');
       const baseline=ctx.chatMetadata.开局基线,main=baseline?.主角;
-      if(!main||main.能量===undefined||main.水分===undefined||baseline.顶层?.开局配置?.是否已开始===true
-        ||(main.背包?.物品栏??[]).length||(main.同行栏??[]).length||Object.keys(baseline.角色?.重要角色??{}).length)
+      if(!main||main.能量===undefined||main.水分===undefined||baseline.顶层?.开局配置?.是否已开始===true)
         throw Error('opening-reselect-baseline-unproven');
       const records=encodeNativeRecords([{chat_metadata:ctx.chatMetadata,user_name:'unused',character_name:'unused'},...ctx.chat.slice(0,end)]);
       const md=records[0].chat_metadata;
@@ -232,18 +231,16 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
     const genesis={kind:'new-opening-confirmation',eventId:uuid('opening'),chat:ctx.chat,variable,index,priorStarted:false};
     if(!adapter.verifyGenesis(genesis,ctx))return {ok:false,reason:'new-opening-source-unproven'};
     const pendingCtx={...ctx,chat:encodeNativeRecords([{chat_metadata:ctx.chatMetadata},...ctx.chat]).slice(1),chatMetadata:clone(ctx.chatMetadata)},pending=pendingCtx.chat[index].variables[pendingCtx.chat[index].swipe_id??0];
-    if(!Object.hasOwn(pendingCtx.chatMetadata,'开局基线')) {
-      const seeds=ctx.chat.filter(m=>m.is_system&&m.extra?.回归存档点===true);
-      const baseline=seeds.length===1?seeds[0].variables?.[seeds[0].swipe_id??0]?.stat_data:null,main=baseline?.主角;
-      if(!main||main.能量===undefined||main.水分===undefined||baseline.顶层?.开局配置?.是否已开始===true||baseline.顶层?._派生?.楼层已展开===true
-        ||(main.背包?.物品栏??[]).length||(main.同行栏??[]).length||Object.keys(baseline.角色?.重要角色??{}).length)
-        return {ok:false,reason:'opening-original-baseline-unproven'};
-      pendingCtx.chatMetadata.开局基线=clone(baseline);
-    }
     if(typeof replayDependencies?.validateState!=='function')return {ok:false,reason:'opening-schema-validator-unavailable'};
     const normalized=replayDependencies.validateState(pending.stat_data);
     if(normalized?.ok!==true||!normalized.state)return {ok:false,reason:'opening-schema-rejected'};
     pending.stat_data=clone(normalized.state);
+    if(!Object.hasOwn(pendingCtx.chatMetadata,'开局基线')) {
+      const baseline=clone(pending.stat_data);
+      (baseline.顶层._派生??={}).开局确认=false;
+      baseline.顶层._派生.开局初始化结果={成功:false,失败原因:null};
+      pendingCtx.chatMetadata.开局基线=baseline;
+    }
     withProjection(pendingCtx,()=>projectOpening(pending,pending.stat_data));
     const state=pending.stat_data;
     completeAliveState(state,1);

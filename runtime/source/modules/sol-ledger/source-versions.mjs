@@ -11,7 +11,7 @@ export const SOURCE_VERSIONS=freeze({
   "providerModule": "sha256:4cf3b0b6b389ef98cb11c3500049eff7fc0e27ebe5ef99e650af029af1aee725",
   "ledger": "sha256:16ce66f42d39b092639b3995154cc77e386e202f4a06266ce8fd539ace385618",
   "owner": "sha256:8bf5c6c0cdcc37e3a2fb953cab48b66df807759b8bca807f1c6fe1d1ebf41c2b",
-  "productionAdapter": "sha256:812e89b455af6f6e74291d485cd9849536742b435dacf7a3cbcb896b1859248a",
+  "productionAdapter": "sha256:093e404d96087d32c24841bbb742a11172eda1927782577122ef8c29bc27dcd3",
   "snapshotTransition": "sha256:6893ce8e0902c5000324aa88300c9cdcc21ff66e8a6411367daa5900ad30f744",
   "certificateIssuer": "sha256:526f0a93274b0db155e27627973c96b6b2616315fcd2222a4da4a8b2dccd8e0e",
   "deathEntry": "sha256:18e12e175c3483e61656bc65270a053149443d0f0d5d51aec19c82ae2bfab294",
