@@ -29,11 +29,12 @@ export function producerStateForArchive(archive,state) {
   const proof=archive.scheduleTransition;
   if(!proof)return state;
   const receipt=archive.anchor?.protocolReceipt,plan=scheduleSlot(state).随机排期;
+  const inherited=archive.completeCertificate?.scheduleBinding?.jump;
   if(proof.version!==1||proof.participant!=='random-schedule-only-v1'||proof.archiveKey!==archive.stateRef.key
     ||proof.requestId!==receipt?.requestId||canonical(proof.source)!==canonical(archive.anchor.source)
     ||proof.protocolRevision!==hash(receipt)||proof.gameTime!==archive.gameTime
     ||proof.finalStateRevision!==archive.stateRef.digest||hash(state)!==proof.finalStateRevision
-    ||!exactPlan(plan)||plan.baseTime!==archive.gameTime||hash(plan)!==proof.planRevision
+    ||!exactPlan(plan)||(inherited?plan.baseTime>archive.gameTime:plan.baseTime!==archive.gameTime)||hash(plan)!==proof.planRevision
     ||typeof proof.priorSchedule?.present!=='boolean'
     ||proof.priorSchedule.present&&proof.priorSchedule.value!==null&&!exactPlan(proof.priorSchedule.value))throw Error('snapshot-transition-certificate-invalid');
   const original=clone(state),root=scheduleSlot(original);

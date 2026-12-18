@@ -1,15 +1,6 @@
 export function isDeathReturnCardEnabled() {
-    try {
-        const trees = globalThis.TavernHelper?.getScriptTrees({ type: 'character' });
-        const enabled = nodes => Array.isArray(nodes) && nodes.some(node => {
-            if (!node || node.enabled === false) return false;
-            if (node.type === 'folder') return enabled(node.scripts);
-            return node.type === 'script' && node.enabled === true
-                && (node.id === '4f7422db-43fc-4e79-b793-472ba5a65912'
-                    || node.name === '活下去运行入口' || node.name === '死亡回归联合运行入口');
-        });
-        return enabled(trees);
-    } catch { return false; }
+    try { return globalThis[Symbol.for('huoxiaqu.active-card.v2')]?.() === true; }
+    catch { return false; }
 }
 
 let binding = null, current = null, serial = 0;
@@ -146,8 +137,57 @@ function borrowEntryBinding(installed,enabled,role){
     installed.leases.set(token,{enabled,role});let released=false;
     return ()=>{if(released)return;released=true;installed.leases.delete(token);if(binding===installed&&globalThis.document===page&&!installed.leases.size)installed.release();};
 }
+const returnOnSendKey = Symbol.for('huoxiaqu.return-on-user-send.v1');
+let pendingReturnSend = null;
+function prepareReturnOnSend(request, operation, parent) {
+    const prepare = globalThis[returnOnSendKey];
+    if (parent || current || request.route !== 'send' || request.type !== 'normal' || request.dryRun
+        || request.automatic || request.byAutoMode || typeof prepare !== 'function') return null;
+    const input = String(request.readInput() ?? '');
+    if (!input.trim() || input.trimStart().startsWith('/')) return null;
+    const scope = request.readScope();
+    if (!scope?.chat || scope.group != null) return null;
+    if (pendingReturnSend === scope.chat) return Promise.resolve(refuse('RETURN_SEND_ALREADY_PENDING'));
+    const result = prepare(scope);
+    if (!result) return null;
+    pendingReturnSend = scope.chat;
+    const failure = error => {
+        const now = request.readScope();
+        if (!isDeathReturnCardEnabled() || now.chat !== scope.chat || now.metadata !== scope.metadata || now.chatId !== scope.chatId)
+            return refuse('RETURN_SEND_INPUT_CHANGED');
+        console.warn('[活下去] 发送前回归：' + String(error?.reason ?? error?.message ?? error));
+        globalThis.toastr?.warning('回归尚未完成，请稍后重试发送。');
+        return refuse('RETURN_SEND_NOT_READY', error);
+    };
+    return Promise.resolve(result).then(receipt => {
+        if (pendingReturnSend === scope.chat) pendingReturnSend = null;
+        const now = request.readScope();
+        if (!isDeathReturnCardEnabled() || now.chat !== scope.chat || now.metadata !== scope.metadata || now.chatId !== scope.chatId
+            || now.page !== scope.page || now.character !== scope.character || request.readInput() !== input || request.signal?.aborted)
+            return refuse('RETURN_SEND_INPUT_CHANGED');
+        if (receipt?.ok !== true) return failure(receipt ?? 'RETURN_SEND_NOT_CONFIRMED');
+        return runNativePrewaitCore(request, operation, parent);
+    }, error => {
+        if (pendingReturnSend === scope.chat) pendingReturnSend = null;
+        return failure(error);
+    });
+}
 export function runNativePrewait(request, operation, parent = null) {
     if (!isDeathReturnCardEnabled()) return parent ? refuse('PREWAIT_OPERATION_DISABLED') : operation(null);
+    return prepareReturnOnSend(request, operation, parent) ?? runNativePrewaitCore(request, operation, parent);
+}
+function runNativePrewaitCore(request, operation, parent) {
+    if (!parent && !current && ['send', 'Generate', 'swipe'].includes(request.route)) {
+        const metadata = request.readScope?.()?.metadata;
+        const source = globalThis.document?.documentElement?.[Symbol.for('death-return-native-entry.ready.v1')];
+        const nativeChat = source?.mode === 'native-mvu' && source.page === globalThis.document && source.current?.() === true
+            && globalThis.SillyTavern?.getContext?.()?.chatMetadata === metadata;
+        if (metadata && (!metadata.deathReturnLedger || nativeChat) && !metadata.死亡回归事务?.entries?.length)
+            return operation(null);
+    }
+    if (!parent && ['send', 'Generate'].includes(request.route)
+        && String(request.readInput() ?? '').trimStart().startsWith('/')
+        && historicalRequests.get(request)?.current() !== true) return operation(null);
     // Native background generation has no ordinary narrative source to settle.
     // Parent capabilities and every non-quiet route keep the normal prewait gate.
     if (parent === null && request.route === 'Generate' && request.type === 'quiet'
@@ -167,8 +207,6 @@ export function runNativePrewait(request, operation, parent = null) {
     if (parent) return invokeWithPromptSource(installed, bridge, parent, descriptor, operation, request);
     if (current) return refuse('PREWAIT_OPERATION_ALREADY_PENDING');
     const input = request.readInput();
-    if (['send', 'Generate'].includes(request.route) && input.trim().startsWith('/') && historicalRequests.get(request)?.current()!==true)
-        return refuse('PREWAIT_TYPED_SLASH_CAPABILITY_UNIMPLEMENTED');
     const scope = request.readScope(), record = { phase: 'waiting' };
     current = record;
     return (async () => {
@@ -176,12 +214,12 @@ export function runNativePrewait(request, operation, parent = null) {
         try {
             prepared = bridge.prepare({ requestId: 'native-prewait:' + (++serial), type: request.type,
                 input, targetIndex: scope.targetIndex, readInput: request.readInput,
-                signal: request.signal, timeoutMs: 120000,
+                signal: request.signal, timeoutMs: 300000,
                 operation: { route: descriptor.route, automatic: descriptor.automatic, byAutoMode: descriptor.byAutoMode, readScope: request.readScope } });
             if (prepared?.ok !== true) return refuse('PREWAIT_PREPARE_REFUSED', prepared);
             const confirmed = await bridge.wait(prepared.ticket);
             if (confirmed?.ok !== true) return refuse('PREWAIT_CONFIRMATION_REFUSED', confirmed);
-            if (binding !== installed || installed.enabled() !== true || installed.ownerCurrent() !== true || installed.getBridge() !== bridge) {
+            if (!isDeathReturnCardEnabled() || binding !== installed || installed.enabled() !== true || installed.ownerCurrent() !== true || installed.getBridge() !== bridge) {
                 bridge.cancel(prepared.ticket);
                 return refuse('PREWAIT_BINDING_OR_OWNER_EXPIRED');
             }
@@ -212,6 +250,7 @@ export function cleanupNativePrewaitMember(node, select) {
 
 // Intercept signed history before native mutates a selected page.
 export async function prepareNativeHistoricalReroll(node, request) {
+    if (!globalThis.SillyTavern?.getContext?.()?.chatMetadata?.deathReturnLedger) return {handled:false};
     if (!isDeathReturnCardEnabled() || !binding?.entry || binding.enabled() !== true) return {handled:false};
     if (binding.ownerCurrent() !== true) return {...refuse('BRANCH_OWNER_EXPIRED'),handled:true};
     const runtime=binding.entry.getRuntime(),ctx=runtime.context(),owner=runtime.ledger,target=ctx.chat[request.targetIndex],id=target?.extra?.deathReturnPrompt;

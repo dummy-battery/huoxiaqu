@@ -1,4 +1,5 @@
 import {canonical,digest} from './source/modules/sol-ledger/ledger.mjs';
+import {pickColdEndpointMode} from './source/modules/sol-save/cold-candidate/browser-kernel.mjs';
 import {seconds,gameTime} from './source/modules/sol-bugs/random-candidate/random-scheduler.mjs';
 
 export const missingJoint=(reason,details={})=>({ok:false,code:'UNIMPLEMENTED',reason,ruleException:false,...details});
@@ -34,7 +35,7 @@ export function executedDuelExit({endpoint,plan,fromTime}){
 }
 
 export function schedulerHorizon(endpoint,plan,verifiedDeath){
- if(endpoint?.kind!=='death-truncation')return {ok:true,endTime:plan.endTime};
+ if(endpoint?.kind!=='death-truncation')return {ok:true,endTime:endpoint?.jumpConsumption?.kind==='jump-consumed-intent-target'?endpoint.time:plan.endTime};
  if(verifiedDeath?.confirmed!==true||verifiedDeath.alive!==false||verifiedDeath.time!==endpoint.time)
   return missingJoint('ACTUAL_DEATH_TRUNCATION_GATE_REQUIRED');
  const t=seconds(endpoint.time),start=seconds(plan.baseTime);
@@ -113,13 +114,13 @@ export function createJointTargets({session,endpoint,initialValidation,lodash,va
      if(!v?.ok||canonical(v.plan)!==canonical(validation.plan)){
       failure=missingJoint('INDEPENDENT_TARGET_KERNEL_CERTIFICATE_MISMATCH',{time});return failure;
      }
-     sample=await fresh.kernel[initialValidation.plan.base.顶层.跳跃时间?.跳跃状态==='请求中'?'sampleRegisteredJump':'sampleRegisteredPrefix'](v,time,{...fresh.config,isCurrent,validateState});
+     sample=await fresh.kernel[pickColdEndpointMode(initialValidation.plan)==='jump'?'sampleRegisteredJump':'sampleRegisteredPrefix'](v,time,{...fresh.config,isCurrent,validateState});
     }
     finally{fresh.kernel.retire();evidence.push({stage:'independent-kernel-retired',time});}
    }
    evidence.push({stage:'actual-cold-target',time,result:sample});
    if(sample?.completeSnapshot!==true){failure=missingJoint('ACTUAL_FULL_PREPARED_SAMPLE_UNAVAILABLE',{time,actualCode:sample?.code,evidencePending:copy(sample?.evidencePending??[])});return sample??failure;}
-   if(sample.jumpConsumption||initialValidation.plan.base.顶层.跳跃时间?.跳跃状态==='请求中'){
+   if(sample.jumpConsumption||pickColdEndpointMode(initialValidation.plan)==='jump'){
     const consumed=typeof session.verifyJumpContinuation==='function'?session.verifyJumpContinuation(sample,v.plan):{ok:false,code:'PUBLISHED_JUMP_VERIFIER_UNAVAILABLE'};
     evidence.push({stage:'actual-target-jump-consumption',time,result:consumed,sameColdSession:true});
     if(!consumed.ok){failure=missingJoint('ACTUAL_TARGET_JUMP_CONSUMPTION_UNPROVEN',{time,actualCode:consumed.code});return failure;}

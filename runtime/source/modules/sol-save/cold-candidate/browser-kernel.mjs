@@ -1,3 +1,4 @@
+import { CHECKPOINT_CAPACITY } from '../../sol-ledger/checkpoint-queue.mjs';
 import {messageProof as nativeMessageProof} from '../../sol-ledger/ledger.mjs';
 import {isNotificationLedgerOwner} from '../../../../../joint/owner.mjs';
 import {sourceExecutionStateRevision} from '../../sol-ledger/source-completion.mjs';
@@ -10,7 +11,7 @@ const nativeContextStamp=(context,canonical)=>{
 };
 const BrowserMath = globalThis.Math, BrowserDate = globalThis.Date, BrowserCrypto=globalThis.crypto;
 export const COLD_RECORD_PROTOCOL=3;
-const coldSourceId="sha256:ca2765c2426b98f60b434916dd95d0f517ede7c23ec86ed2640886d2f8b0575e";
+const coldSourceId="sha256:13cbb7d14356c240e2eae55825f052be5c4a53ad55bdaf9fdb05bb36de0134e9";
 // Deterministic SHA-256; no host random, storage or async capability.
 export function digestText(text) {
   const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
@@ -48,6 +49,16 @@ export function proveColdInheritedLocation(time,plan) {
   if(!top?.地点||typeof time!=='string'||time<plan.baseTime||time>plan.endTime||map?.移动状态||map?.剩余规划||top?._派生?.移动请求||
     plan.events.some(e=>e.time<=time&&paths.some(p=>overlaps(e.entry.路径,p))))return {ok:false,time,detail:'MOVING_LOCATION_PRODUCER_REQUIRED'};
   return {ok:true,time,location:top.地点,source:'base',producer:'cold-inherited-location',sourceId:coldSourceId,baseTime:plan.baseTime};
+}
+export function pickColdEndpointMode(plan) {
+  let status = plan.base?.顶层?.跳跃时间?.跳跃状态;
+  for (const {time, entry} of plan.events) {
+    if (time !== plan.baseTime || entry.路径[0] !== '顶层' || entry.路径[1] !== '跳跃时间') continue;
+    if (entry.路径.length === 2) status = entry.值?.跳跃状态;
+    if (entry.路径.length === 3 && entry.路径[2] === '跳跃状态') status = entry.值;
+  }
+  if (status === '请求中' && coldInheritedWalkingJump(plan.base) && !plan.events.some(e => coldJumpWrite(e.entry.路径))) return 'ordinary';
+  return status === '请求中' ? 'jump' : 'ordinary';
 }
 export async function openColdRequestEvidence({owner,getContext,timed,ledger,readColdRecord,providerModule}={}) {
   if(typeof owner?.verifyLoaded!=='function'||typeof timed?.inspect!=='function'||typeof timed?.validate!=='function'||
@@ -132,7 +143,7 @@ export async function openColdRequestEvidence({owner,getContext,timed,ledger,rea
     const inspected=timed.inspect(),raw=readRecord();
     if(!validation.ok||!same(validation.plan,request.plan)||!inspected?.mvuDone||!inspected.journals.every(j=>j.complete)||
       !same(inspected.base,capture.base)||!raw?.ok||!raw.record?.completed||!sameInput(raw.record.binding,validation.plan)||
-      !same(raw.record.acceptedEventCursor,validation.plan.events.map(e=>e.id))||
+      !same(raw.record.acceptedEventCursor,validation.plan.events.filter(e=>e.time<=endpointResult.time).map(e=>e.id))||
       !same(raw.record,sealed.record)||nativeContextStamp(request.context,canonical)!==nativeContextStamp(sealed.context,canonical)||request.clockMs!==sealed.record.clockMs||!same(request.randomTape,sealed.record.random)||
       !same(request.record.random,sealed.record.random.slice(0,request.record.random.length)))return {ok:false,code:'REAL_INPUT_CONTEXT_RANDOM_BINDING_MISMATCH'};
     const provider=providerJournal?.forPlan(validation.plan);
@@ -159,7 +170,7 @@ export async function openColdRequestEvidence({owner,getContext,timed,ledger,rea
   });
   return {ok:true,capture,verify,current,
     readCaptureProof:()=>copy(readCapture()),
-    readProducerProof(time=producedValidation?.plan.endTime){
+    readProducerProof(time=endpointResult?.time){
       if(!current()||!producerProofs.has(time))return {ok:false,code:'COLD_PRODUCER_PROOF_UNAVAILABLE_OR_STALE'};
       return {ok:true,proof:copy(producerProofs.get(time))};
     },
@@ -195,7 +206,7 @@ export async function openColdRequestEvidence({owner,getContext,timed,ledger,rea
     },
     bindProviderJournal(journal){if(sealed||!providerModule?.isNativeProviderJournal(journal))return {ok:false,code:'ACTUAL_NATIVE_PROVIDER_JOURNAL_REQUIRED'};providerJournal=journal;return {ok:true};},
     async computeEndpoint({targets,proveLocation=proveColdInheritedLocation,lodash,validateState,mode='ordinary'}={}) {
-      if(!['ordinary','jump'].includes(mode))return {ok:false,code:'ENDPOINT_MODE_UNIMPLEMENTED'};
+      if(!['ordinary','jump','auto'].includes(mode))return {ok:false,code:'ENDPOINT_MODE_UNIMPLEMENTED'};
       if(endpointStarted||sealed)return {ok:false,code:'ENDPOINT_PRODUCER_ALREADY_CONSUMED'};
       if(!current())return {ok:false,code:'STALE_REQUEST'};
       const inspected=timed.inspect();
@@ -214,6 +225,7 @@ export async function openColdRequestEvidence({owner,getContext,timed,ledger,rea
       const versionBase=binding.span?.beforeRevision&&owner.verifyNativeContinuationSpan?.(binding.span,binding.source)===true&&digest(owner.readNativeContinue().readBase())===digest(capture.base);
       if(versionBase)previous=index;
       if(previous<0||previous===index&&!versionBase)return {ok:false,code:'BASE_CONTEXT_PAGE_UNPROVEN'};
+      if(mode==='auto')mode=pickColdEndpointMode(validation.plan);
       endpointStarted=true;executionMode=mode;
       const identityProducer={next(api){if(!current())throw Error('STALE_REQUEST');
         try {if(api==='randomUUID'&&typeof BrowserCrypto?.randomUUID==='function')return {api,value:BrowserCrypto.randomUUID()};
@@ -226,10 +238,12 @@ export async function openColdRequestEvidence({owner,getContext,timed,ledger,rea
       const permit={};coldExecutionPermits.add(permit);
       const kernel=createColdMechanicalKernel({notificationOwner:owner,lodash,context,achievementView:copy(baselineProviderView),entropyProducer:entropy,identityProducer,executionPermit:permit,digestState:digest});
       try {
-        const sample=await kernel[mode==='jump'?'sampleRegisteredJump':'sampleRegisteredPrefix'](validation,validation.plan.endTime,{isCurrent:current,validateState,providerJournal});
+        const sample=await kernel[mode==='jump'?'sampleRegisteredJump':'sampleRegisteredPrefix'](validation,validation.plan.endTime,{isCurrent:current,validateState,providerJournal,acceptEarlyEndpoint:mode==='jump'});
         if(sample.kind==='death-truncation'){deathKernel=kernel;sample.endpointProduced=false;deathExecution={result:sample,validation:copy(validation),context:copy(context),record:copy(sample.record)};return sample;}
+        if(sample.ok&&sample.time!==validation.plan.endTime&&sample.mechanicalComplete!==true)
+          return {...sample,ok:false,code:'ACTUAL_EARLY_ENDPOINT_UNPROVEN',endpointProduced:false};
         if(sample.ok&&sample.record?.completed&&sameInput(sample.record.binding,validation.plan)){produced=copy(sample.record);produced.producer={kind:'request-native-endpoint',source:copy(binding.source),requestId:validation.plan.requestId};producedContext=copy(context);producedValidation=copy(validation);endpointResult=copy(sample);rememberJump(sample);rememberProducer(sample,validation.plan);}
-        publicEndpoint={...sample,endpointProduced:!!produced,validation:copy(validation),producerProof:produced?copy(producerProofs.get(validation.plan.endTime)):null};return publicEndpoint;
+        publicEndpoint={...sample,endpointProduced:!!produced,validation:copy(validation),producerProof:produced?copy(producerProofs.get(sample.time)):null};return publicEndpoint;
       } finally {if(deathKernel!==kernel)kernel.retire();coldEntropyProducers.delete(entropy);identityEntropyProducers.delete(identityProducer);coldExecutionPermits.delete(permit);}
     },
     readScheduleEndpoint() {
@@ -286,6 +300,7 @@ export async function openColdRequestEvidence({owner,getContext,timed,ledger,rea
     },
     async certifyTargets({targets,lodash,validateState}={}) {
       if(!produced||!current())return {ok:false,code:'REAL_ENDPOINT_PRODUCER_REQUIRED'};
+      if((targets??[]).some(time=>time>endpointResult.time))return {ok:false,code:'TARGET_AFTER_ACTUAL_ENDPOINT'};
       if(produced.version!==COLD_RECORD_PROTOCOL||produced.identityEntropy?.version!==1)throw Error('IDENTITY_RECORD_PROTOCOL_REQUIRED');
       const input=timed.validate({...timed.bindSource(producedValidation.plan.endTime),targets:[]});
       if(!input.ok||!sameInput(input.plan,producedValidation.plan))return {ok:false,code:'REAL_INPUT_PLAN_CHANGED'};
@@ -312,6 +327,7 @@ export async function openColdRequestEvidence({owner,getContext,timed,ledger,rea
     },
     seal({targets,proveLocation=proveColdInheritedLocation}={}) {
       if(!produced)return {ok:false,code:'REAL_ENDPOINT_PRODUCER_REQUIRED'};
+      if((targets??[]).some(time=>time>endpointResult.time))return {ok:false,code:'TARGET_AFTER_ACTUAL_ENDPOINT'};
       if(!current())return {ok:false,code:'STALE_REQUEST'};
       const inspected=timed.inspect();
       if(!inspected?.mvuDone||!inspected.input)return {ok:false,code:'REAL_TIMED_CHANNEL_INCOMPLETE'};
@@ -320,7 +336,7 @@ export async function openColdRequestEvidence({owner,getContext,timed,ledger,rea
       if(validation.ok&&(!validation.inputBaselineReceipt||owner.verifyInputBaselineReceipt(validation.inputBaselineReceipt,validation.plan)!==true))return {ok:false,code:'ACTUAL_INPUT_BASELINE_RECEIPT_REQUIRED'};
       const raw=readRecord();
       if(!validation.ok||!raw?.ok||!raw.record?.completed||!sameInput(raw.record.binding,validation.plan)||!Number.isSafeInteger(raw.record.clockMs))return {ok:false,code:'REAL_ENDPOINT_RECORD_UNBOUND'};
-      if(!same(raw.record.acceptedEventCursor,validation.plan.events.map(e=>e.id)))return {ok:false,code:'REAL_ENDPOINT_TIMED_EXECUTION_UNPROVEN'};
+      if(!same(raw.record.acceptedEventCursor,validation.plan.events.filter(e=>e.time<=endpointResult.time).map(e=>e.id)))return {ok:false,code:'REAL_ENDPOINT_TIMED_EXECUTION_UNPROVEN'};
       const ctx=getContext(),index=ctx.chat.length-1;
       const previous=ctx.chat.findIndex(m=>m.variables?.[m.swipe_id??0]?.stat_data?.顶层?.时间===capture.base.顶层.时间&&
         digest(m.variables[m.swipe_id??0].stat_data)===digest(capture.base));
@@ -350,7 +366,7 @@ exportReplayBasis(sample,plan){
 }
 
 const coldDeathResults=new WeakMap();
-const awaitingSlowDeathNarrative=state=>state?.主角?.生命状态==='死亡'&&(state?.顶层?._派生?.$剧情通知?.事件||[]).some(e=>e?.类型==='缓慢死亡'&&e.线===state?.顶层?._派生?.时间线状态?.当前序号&&e.已交付!==true);
+const awaitingSlowDeathNarrative=state=>['死亡','感染转化'].includes(state?.主角?.生命状态)&&(state?.顶层?._派生?.$剧情通知?.事件||[]).some(e=>e?.类型==='缓慢死亡'&&e.线===state?.顶层?._派生?.时间线状态?.当前序号);
 const actualFatalState=state=>['死亡','感染转化'].includes(state?.主角?.生命状态)||typeof state?.主角?.健康==='number'&&Number.isFinite(state.主角.健康)&&state.主角.健康<=0;
 const deathSignature=result=>digestText(JSON.stringify({state:result.state,rawState:result.rawState,time:result.time,
   eventCursor:result.eventCursor,providerCursor:result.providerCursor,executionLog:result.executionLog,record:result.record,deathGate:result.deathGate}));
@@ -365,8 +381,63 @@ export function verifyColdDeathGate(result,validation,{isCurrent}={}) {
   return {confirmed:true,alive:false,layer:'cold-execution',time:result.time,requestId:result.requestId,stateDigest:result.deathGate.stateDigest,awaitingNarrative:result.deathGate.awaitingNarrative,returnAllowed:result.deathGate.returnAllowed};
 }
 
-export function createColdMechanicalKernel(options) {
-  const 环境结构属性白名单 = new Set(['光照充足', '无光照', '水边', '火边', '无气味', '浓烈气味', '工作台', '烹饪设施', '金属加工台', '熔炉']);
+function 灾殃技能剧情资料(数据, id, 敌, 技能范围) {
+  const 净 = 值 => typeof 值 === 'string' ? 值.replace(/[\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim() : '';
+  const 数 = 值 => typeof 值 === 'number' && Number.isFinite(值) ? 值 : null;
+  const 顶 = 数据.顶层, 敌表 = 数据.敌人;
+  const 技表 = 技能范围?.[id]?.技能 || {};
+  const 冷 = 敌.技能冷却 || {}, 用 = 敌.技能使用记录 || {};
+  const 技名 = [...new Set([...Object.keys(技表), ...Object.keys(冷), ...Object.keys(用)])]
+    .filter(k => 净(k) && !['__proto__', 'constructor', 'prototype'].includes(k));
+  const 同行 = [...new Set(Array.isArray(数据.主角?.同行栏) ? 数据.主角.同行栏 : [])]
+    .filter(名 => 净(名) && Object.hasOwn(数据.角色?.重要角色 || {}, 名) && 数据.角色.重要角色[名]?.角色生命状态 === '存活')
+    .map(净);
+  const 范围技能 = [], 主角所处范围 = [];
+  const 资料 = 技名.map(k => {
+    const 参 = 技表[k] || {}, 间隔秒 = 数(参.冷却秒), 余秒 = 数(冷[k]) ?? 0;
+    const 有冷却 = 间隔秒 !== null || Object.hasOwn(冷, k);
+    const 状态 = 有冷却 ? (余秒 > 0 ? '冷却未结束，尚需交战' + Math.ceil(余秒 / 0.6) / 100 + '分钟' : '冷却已结束') : '';
+    const 发动时间 = 净(用[k]), 发动毫秒 = new Date(发动时间).getTime();
+    const 发动 = Number.isFinite(发动毫秒) && 发动毫秒 <= new Date(顶?.时间).getTime() ? '上次发动 ' + 发动时间 : '';
+    const 说明 = 净(参.说明).replace(/；再次发动间隔[^；]*；冷却[^；]*/u, '');
+    const 波及 = 余秒 <= 0 && Array.isArray(参.波及) ? 参.波及 : [];
+    const 范围内 = 波及.flatMap(x => {
+      const 距离 = 数(x?.距离), 方位 = 净(x?.方位);
+      if (距离 === null || 距离 < 0 || !方位) return [];
+      if (x.类型 === '主角') return ['主角'];
+      const 键 = 净(x.标识);
+      if (!键 || ['__proto__', 'constructor', 'prototype'].includes(键)) return [];
+      if (x.类型 === '同伴') {
+        const 同伴 = 数据.角色?.重要角色?.[键];
+        return Array.isArray(数据.主角?.同行栏) && 数据.主角.同行栏.includes(键) && 同伴?.角色生命状态 === '存活' ? [键] : [];
+      }
+      const 表 = x.类型 === '人类敌人' ? 敌表?.人类敌人 : x.类型 === '感染者敌人' ? 敌表?.感染者敌人 : null;
+      if (!表 || !Object.hasOwn(表, 键)) return [];
+      return [(净(表[键]?.敌人名称) || 键) + '（' + 键 + '）'];
+    });
+    if (同行.length && 余秒 <= 0 && ['半径', '半径分档', '射程', '近战'].includes(参.类型) && (参.类型 === '近战' || 参.数值 != null)) {
+      范围技能.push(净(k));
+      if (波及.some(x => x.类型 === '主角')) 主角所处范围.push(净(k));
+    }
+    return [净(k), 状态, 发动, 说明, 间隔秒 === null ? '' : '再次发动间隔' + 间隔秒 / 60 + '分钟',
+      范围内.length ? '按当前站位，' + 范围内.join('、') + '处于作用范围内' : ''].filter(Boolean).join('；');
+  }).join(' ｜ ');
+  if (!范围技能.length) return 资料;
+  const 并肩 = 主角所处范围.length ? '与主角并肩的人也可能受到' + 主角所处范围.join('、') + '波及。' : '';
+  return 资料 + ' ｜ 同行的' + 同行.join('、') + '是否会被' + 范围技能.join('、') + '波及，按各人当时的站位和遮挡分别判断。' + 并肩 + '站位不明时，不能仅凭同行认定在范围内或范围外。';
+}
+
+function 敌人铜毒剧情资料(敌) {
+  return 敌.铜毒?.状态 === '活动' ? '铜毒活动中' : '';
+}
+
+function 稳定补给剧情资料(顶) {
+  const 标 = 顶?.情境标志;
+  return 标?.驻留条件 === '可补给' && 标.战斗中 !== true && !(Array.isArray(顶.行动标签) && 顶.行动标签.includes('战斗'))
+    ? '此处可以补给。只有整段时间绝对安全，当地食物和饮用水又足够主角与所有同行用到停下时，才可全程不动用随身食水。只够一部分就按实际用量写。补给无法免除伤病、疲劳和环境危险。' : '';
+}
+
+const 环境结构属性白名单 = new Set(['光照充足', '无光照', '水边', '火边', '无气味', '浓烈气味', '工作台', '烹饪设施', '金属加工台', '熔炉']);
 const 环境结构音级 = ['无声', '微声', '可闻', '响亮'];
 function 结构化环境汇总(raw) {
   const 空 = () => ({ 有效: false, 属性: [], 临界值因素: 0, 环境音: null });
@@ -397,840 +468,84 @@ function 结构化环境需求(raw, whitelist) {
   return [...seen];
 }
 function 结构化环境音基准(raw) { return 结构化环境汇总(raw).环境音 || '可闻'; }
-function 结构化篝火条目() { return { 名称: '篝火', 属性: ['火边', '光照充足', { 临界值因素: -10 }], _来源: '篝火' }; }
-function 是结构化篝火(row) { return row?._来源 === '篝火'; }
-function 结构化制作环境判定(数据, 所需环境, 所需设施) {
-  const envReq = 结构化环境需求(所需环境, 环境结构属性白名单);
-  const facReq = 结构化环境需求(所需设施, new Set(['工作台', '烹饪设施', '金属加工台', '熔炉']));
-  if (!envReq || !facReq) return '制作条件格式无效';
+function 结构化制作环境条件(数据, 所需环境, 所需设施) {
+  const 环境需求 = 结构化环境需求(所需环境, 环境结构属性白名单);
+  const 设施需求 = 结构化环境需求(所需设施, new Set(['工作台', '烹饪设施', '金属加工台', '熔炉']));
+  if (!环境需求 || !设施需求) return { 缺口: ['制作条件格式无效'], 缺火: false };
   const 汇总 = 结构化环境汇总(数据?.顶层?.附加环境 || []);
-  if (!汇总.有效 && (envReq.length || facReq.length)) return '环境属性格式无效';
-  const missF = facReq.filter(x => !汇总.属性.includes(x));
-  if (missF.length) return '缺少设施：' + missF.join('、');
-  const missE = envReq.filter(x => !汇总.属性.includes(x));
-  return missE.length ? '缺少环境：' + missE.join('、') : '';
+  if (!汇总.有效 && (环境需求.length || 设施需求.length)) return { 缺口: ['环境属性格式无效'], 缺火: false };
+  const 缺口 = [];
+  const 缺设施 = 设施需求.filter(x => !汇总.属性.includes(x));
+  const 缺环境 = 环境需求.filter(x => !汇总.属性.includes(x));
+  if (缺设施.length) 缺口.push('缺少设施：' + 缺设施.join('、'));
+  if (缺环境.length) 缺口.push('缺少环境：' + 缺环境.join('、'));
+  return { 缺口, 缺火: 缺环境.includes('火边') };
 }
-const 手臂部位枚举 = ['左上臂', '右上臂', '左下臂', '右下臂'];
-function 已定义疾病恶化明细(疾病) {
-  if (!疾病 || typeof 疾病 !== 'object') return undefined;
-  const 名称 = String(疾病.疾病名 || '').trim();
-  const 部位 = String(疾病.部位 || '').trim();
-  if (名称 === '动脉破裂') return { 触发条件: '持续恶化', 间隔分钟: 1, 每次减少健康值: 4, 作用部位: 部位 };
-  // schema 的手臂部位枚举为 左上臂/右上臂/左下臂/右下臂，不含泛化「手臂」；只认这四个，其余部位不匹配
-  if (名称 === '手臂骨折' || (名称 === '骨折' && 手臂部位枚举.includes(部位))) return { 触发条件: '持续恶化', 间隔分钟: 30, 每次减少健康值: 1, 作用部位: 部位 };
-  if (名称 === '腹泻') return { 触发条件: '持续恶化', 间隔分钟: 120, 每次减少健康值: 1, 作用部位: 部位 };
-  if (名称 === '肌肉拉伤' || 名称 === '轻感冒' || 名称 === '感冒') return null;
-  return undefined;
+
+function 制作工具满足(主角, 所需工具, 工具对应) {
+  if (所需工具 == null) return true;
+  if (!Array.isArray(所需工具)) return false;
+  if (!所需工具.length) return true;
+  const 栏 = 主角?.背包?.物品栏;
+  const 池 = [...(主角?.装备?.装备槽位 || []), ...Object.values(主角?.装备?.服装槽位 || {}), ...(Array.isArray(栏) ? 栏 : [])];
+  const 持有 = 名 => 池.some(it => it?.物品名 === 名 && !it.制作专属 && (Number(it.物品数量 ?? 1) > 0));
+  if (!工具对应) return 所需工具.some(持有);
+  return 所需工具.every(需 => 持有(需) || Object.hasOwn(工具对应, 需) && 持有(工具对应[需]));
 }
-function 应用已定义疾病恶化规则(疾病) {
-  const 明细 = 已定义疾病恶化明细(疾病);
-  if (明细 === undefined) return;
-  if (明细 === null) { if (疾病 && typeof 疾病 === 'object') delete 疾病.健康损失明细; return; }
-  疾病.健康损失明细 = 明细;
-}
-function 应用疾病治疗状态(疾病, 效果列表 = null, 疾病ID = '') {
-  if (!疾病 || typeof 疾病 !== 'object') return;
-  const 状态 = String(疾病.状态 || ''), 方式 = String(疾病.治愈方式 || '');
-  const 自然 = 方式 === '自然自愈' && (状态 === '未治愈' || 状态 === '治愈中');
-  const 药物 = 方式 === '药物治疗' && 状态 === '治愈中';
-  if (!自然 && !药物) return;
-  delete 疾病.健康损失明细;
-  if (Object.prototype.hasOwnProperty.call(疾病, '_恶化累加')) 疾病._恶化累加 = 0;
-  if (药物 && Array.isArray(效果列表) && 疾病ID) {
-    for (let i = 效果列表.length - 1; i >= 0; i--) if (效果列表[i]?.来源 === 疾病ID) 效果列表.splice(i, 1);
+
+function 制作条件状态(数据, 制作, 工具对应 = 制作.工具对应) {
+  const 工具 = 制作.所需工具;
+  const 条件 = 结构化制作环境条件(数据, 制作.所需环境, 制作.所需设施);
+  if (!制作工具满足(数据.主角, 工具, 工具对应)) {
+    const 名称 = Array.isArray(工具) ? 工具.filter(x => typeof x === 'string' && x.trim() && (!工具对应 || !制作工具满足(数据.主角, [x], 工具对应))) : [];
+    条件.缺口.unshift(名称.length ? '手边找不到可用工具（' + 名称.join(工具对应 ? '、' : ' 或 ') + '）' : '制作工具格式无效');
   }
+  return 条件;
 }
-function 主角疾病路径(疾病ID) { return ['主角', '疾病', String(疾病ID)]; }
-function 角色疾病路径(类, 角色名, 疾病ID) { return ['角色', String(类), String(角色名), '角色疾病', String(疾病ID)]; }
-function 确保腹泻水分效果(疾病ID, 疾病, 效果列表, 持有者 = '主角', 结束路径 = null) {
-  if (疾病?.疾病名 !== '腹泻' || !疾病ID || !Array.isArray(效果列表)) return;
-  const 效果ID = 疾病ID + '_水分';
-  const 目标变量 = 持有者 + '.水分消耗速度';
-  const 同源 = 效果 => 效果?.效果ID === 效果ID || (效果?.来源 === 疾病ID && 效果?.目标变量 === 目标变量);
-  const 自然自愈保留 = 疾病.治愈方式 === '自然自愈' && (疾病.状态 === '未治愈' || 疾病.状态 === '治愈中');
-  if (疾病.状态 !== '未治愈' && !自然自愈保留) {
-    for (let i = 效果列表.length - 1; i >= 0; i--) if (同源(效果列表[i])) 效果列表.splice(i, 1);
-    return;
-  }
-  const 路径 = Array.isArray(结束路径) && 结束路径.length && 结束路径.every(x => typeof x === 'string' && x && !['__proto__', 'prototype', 'constructor'].includes(x))
-    ? 结束路径.slice() : (持有者 === '主角' ? 主角疾病路径(疾病ID) : null);
-  if (!路径) return; // 同伴缺少自身容器路径：不造指向别处的效果
-  const 已存在 = 效果列表.find(同源);
-  if (已存在) { 已存在.结束条件 = { 变量路径: 路径, 判定: '不存在' }; return; } // 幂等：只校正路径，不叠加
-  const 时长 = Number(疾病.治愈剩余时间);
-  效果列表.push({
-    效果ID, 效果名称: '腹泻脱水倾向', 目标变量,
-    数值: 100, 类型: 'percent', 部位: '全身',
-    剩余分钟: Number.isFinite(时长) && 时长 > 0 ? 时长 : null,
-    结束条件: { 变量路径: 路径, 判定: '不存在' },
-    来源: 疾病ID,
+
+function 制作剧情资料(数据) {
+  const 栏 = 数据?.主角?.背包?.物品栏;
+  if (!Array.isArray(栏)) return [];
+  const 净 = 值 => typeof 值 === 'string' ? 值.replace(/[\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim() : '';
+  return 栏.flatMap(it => {
+    const 制 = it?.制作专属;
+    const 名 = 净(制?.目标物品名) || 净(it?.物品名);
+    if (!制 || !名) return [];
+    const { 缺口 } = 制作条件状态(数据, 制);
+    const 剩余 = Math.max(0, (Number(制.总时间) || 0) - (Number(制.已用时间) || 0));
+    const 条件 = 缺口.length ? '，' + 缺口.map(净).join('；') : '';
+    return [名 + '：' + (制.是否在制作 ? '制作中' : '暂停') + '，剩余' + 剧情剩余时长(剩余) + 条件];
   });
 }
-function 铜毒通知仍有效(数据, 事件) {
-  if (!事件 || 事件.类型 !== '铜毒') return true;
-  let 键; try { 键 = JSON.parse(事件.事实键); } catch { return false; }
-  if (!Array.isArray(键) || 键[0] !== '铜毒') return false;
-  const c = 数据?.敌人?.感染者敌人?.[键[1]]?.铜毒;
-  return c?.状态 === '活动' && c._提示身份 === 事件.身份
-    && 数据?.顶层?._派生?.时间线状态?.当前序号 === 事件.线;
-}
-function 维护铜毒状态(数据) {
-  const 表 = 数据?.敌人?.感染者敌人 || {};
-  for (const [id, e] of Object.entries(表)) {
-    if (!e || typeof e !== 'object') continue;
-    const c = e.铜毒;
-    const 旧 = Object.prototype.hasOwnProperty.call(e, '纯铜异物') || !!(c && typeof c === 'object'
-      && ['是否触发', '致死量', '剩余分钟', '是否暂停'].some(k => Object.prototype.hasOwnProperty.call(c, k)));
-    if (旧) {
-      delete e.纯铜异物;
-      delete e.铜毒;
-      if (Array.isArray(e.敌人状态?.核心)) e.敌人状态.核心 = e.敌人状态.核心.filter(x => x !== '铜毒' && x !== '铜毒致死');
-      continue;
-    }
-    if (!c || c.状态 !== '活动') continue;
-    const 类型 = String(e.敌人类型 || '');
-    if (!['秽行', '凶搏', '灾殃'].includes(类型)) { delete e.铜毒; continue; }
-    c._累计战斗分钟 = Math.max(0, Number(c._累计战斗分钟) || 0);
-    c._连续休息分钟 = Math.max(0, Number(c._连续休息分钟) || 0);
-  }
-  清理铜毒待发通知(数据);
-}
-function 结算铜毒(数据, 分钟, 起始毫秒) {
-  维护铜毒状态(数据);
+
+export function formatCombatStorySnapshot(数据, { 技能范围 = 数据?.顶层?._派生?.灾殃技能范围, 长休 = '', 行程 = '', 资源 } = {}) {
+  const 身体 = [...(资源?.身体 || []), ...(资源?.物资 || [])], 设备 = 资源?.设备 || [];
   const 顶 = 数据?.顶层;
-  const 战斗 = 顶?.情境标志?.战斗中;
-  const 线 = 顶?._派生?.时间线状态?.当前序号;
-  const 时长 = Number(分钟), 起 = Number(起始毫秒), 止 = 起 + 时长 * 60000;
-  if (typeof 战斗 !== 'boolean' || !Number.isSafeInteger(线) || 线 < 1
-    || !Number.isFinite(起) || 起始毫秒 == null || !Number.isFinite(时长) || 时长 <= 0 || !Number.isFinite(止)) return;
-  const 阈值表 = { 秽行: 20, 凶搏: 15, 灾殃: 240 };
-  for (const [id, e] of Object.entries(数据?.敌人?.感染者敌人 || {})) {
-    const c = e?.铜毒, 类型 = e?.敌人类型;
-    if (c?.状态 !== '活动' || !Object.prototype.hasOwnProperty.call(阈值表, 类型)) continue;
-    // 还原到另一条时间线时只保留状态与已存累计；旧线水位不能压住新线时间段。
-    const 同线 = c._时间线 === 线;
-    const 水位 = 同线 && Number.isFinite(c._结算止毫秒) ? c._结算止毫秒 : 起;
-    const 新起 = Math.max(起, 水位), 新分 = Math.max(0, (止 - 新起) / 60000);
-    const 档 = 数据?.敌人?.灾殃与尸山血海档案?.[id];
-    // 仅同一敌人档案的恢复状态证明其休息；主角睡眠、休息标签不证明敌人休息。
-    const 休息 = !战斗 && 档?.敌人类型 === '灾殃' && 档?.当前状态 === '恢复中';
-    if (新分 > 0) {
-      if (!Number.isFinite(c._周期起毫秒)) c._周期起毫秒 = 新起;
-      if (战斗) { c._累计战斗分钟 += 新分; c._连续休息分钟 = 0; }
-      else if (类型 === '灾殃' && 休息) {
-        c._连续休息分钟 = (同线 && 起 <= 水位 ? c._连续休息分钟 : 0) + 新分;
-        if (c._连续休息分钟 >= 480) { delete e.铜毒; continue; }
-      } else c._连续休息分钟 = 0;
-      c._时间线 = 线;
-      c._结算止毫秒 = Math.max(水位, 止);
-    }
-    if (c._累计战斗分钟 >= 阈值表[类型] && !c._提示身份) {
-      const 事实键 = JSON.stringify(['铜毒', id, 线, c._周期起毫秒]);
-      const 身份 = 记剧情通知事件(顶, '铜毒', `请推进${String(e.敌人名称 || id)}因铜毒死亡。`, 事实键);
-      // 入仓失败不提前记已通知；持久化/模型交付由既有剧情通知通道负责。
-      if (身份) c._提示身份 = 身份;
-    }
+  const 区域 = 顶?.区域污染等级;
+  const 场景 = 顶?.环境感染度;
+  const 污染资料 = [区域 ? '区域污染等级：' + 区域 : '', 场景 ? '实际场景污染：' + 场景 : ''].filter(Boolean).join(' ｜ ');
+  const 补给 = [稳定补给剧情资料(顶), 污染资料].filter(Boolean).join('\n');
+  const 制作 = 制作剧情资料(数据);
+  const 敌情 = [];
+  for (const [id, 敌] of Object.entries(数据?.敌人?.感染者敌人 || {})) {
+    if (!敌 || typeof 敌 !== 'object') continue;
+    const 技 = 敌.敌人类型 === '灾殃' ? 灾殃技能剧情资料(数据, id, 敌, 技能范围) : '';
+    const 铜 = 敌人铜毒剧情资料(敌);
+    if (!技 && !铜) continue;
+    const 名 = (typeof 敌.敌人名称 === 'string' ? 敌.敌人名称 : id).replace(/[\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim() || id;
+    敌情.push([敌.敌人名称 ? 名 : (敌.敌人类型 || '敌人'), 铜, 技].filter(Boolean).join(' ｜ '));
   }
-  清理铜毒待发通知(数据);
-}
-function 清理铜毒待发通知(数据) {
-  const 顶 = 数据?.顶层, w = 顶?._派生?.$剧情通知;
-  if (!Array.isArray(w?.事件)) return;
-  const 归属 = 剧情通知归属(顶);
-  if (!归属) return;
-  for (let i = w.事件.length - 1; i >= 0; i--) {
-    const e = w.事件[i];
-    if (e?.类型 !== '铜毒' || e.已交付 === true || e.线 !== 归属.线 || e.聊天 !== 归属.聊天 || 铜毒通知仍有效(数据, e)) continue;
-    w.事件.splice(i, 1);
-  }
-}
-if (!options || typeof options.lodash?.cloneDeep !== 'function') throw Error('LODASH_REQUIRED');
-  const nativeMath = BrowserMath, NativeDate = BrowserDate;
-  const _ = options.lodash;
-  const clone = value => _.cloneDeep(value);
-  const frozenView = clone(options.achievementView || {});
-  const entropy=options.entropyProducer;
-  const observeLocation=options.executionPermit&&coldExecutionPermits.has(options.executionPermit);
-  if(options.executionPermit&&!observeLocation)throw Error('REAL_EXECUTION_PERMIT_REQUIRED');
-  if(entropy&&!coldEntropyProducers.has(entropy))throw Error('REAL_ENTROPY_PRODUCER_REQUIRED');
-  const tape = [...(options.randomTape || [])];
-  if(entropy){options={...options,clockMs:entropy.clockMs};}
-  if(tape.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0||v>=1))throw Error('RANDOM_TAPE_INVALID');
-  if(options.clockMs!==undefined&&(!Number.isSafeInteger(options.clockMs)||options.clockMs<0))throw Error('CLOCK_INVALID');
-  let boot = true, disposed = false, randomIndex = 0, denied = null,pipelineUsed=false,primitiveUsed=false;
-  const deny = kind => { denied = kind; throw Error('CAPABILITY_DENIED:' + kind); };
-  const Math = Object.create(nativeMath);
-  Math.random = () => {
-    if (boot) return 0.123;
-    if(entropy){const value=entropy.next();if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>=1)return deny('RANDOM_PRODUCER_INVALID');tape.push(value);}
-    if (randomIndex >= tape.length) return deny('RANDOM_TAPE_MISSING');
-    return tape[randomIndex++];
-  };
-  class Date extends NativeDate { constructor(...args){super(...(args.length?args:[options.clockMs??1791000000000]));} static now() { return options.clockMs ?? 1791000000000; } }
-  const capturedContext=clone(options.context||{chat:[],chatMetadata:{},chatId:'cold-fixture'});
-  const root = {}, handlers = [], effectAttempts = [], localContext = {...capturedContext,getCurrentChatId:()=>capturedContext.chatId};
-  const globalThis = { document: { documentElement: root } };
-  const window = globalThis, self = globalThis, top = globalThis, parent = globalThis;
-  window.window = window; window.self = self; window.top = top; window.parent = parent;
-  const document = globalThis.document;
-  const diagnostics=[];
-  const console = { info(){}, warn(...args){diagnostics.push(clone(args));}, log(){}, error(...args){diagnostics.push(clone(args));} };
-  const identityProducer=options.identityProducer;
-  if(identityProducer&&!identityEntropyProducers.has(identityProducer))throw Error('PRIVATE_IDENTITY_PRODUCER_REQUIRED');
-  const identityReplay=options.identityReplay;
-  if(identityReplay!==undefined&&(identityReplay?.version!==1||!Array.isArray(identityReplay.entries)||!Number.isSafeInteger(identityReplay.used)||identityReplay.used!==identityReplay.entries.length))throw Error('IDENTITY_REPLAY_PROTOCOL_REQUIRED');
-  const identityTape=clone(identityReplay?.entries??[]);let identityIndex=0,identityPreviewDepth=0,identityPrefixWindow=false;
-  const validIdentity=e=>e&&Object.keys(e).sort().join(',')==='api,value'&&(e.api==='randomUUID'&&typeof e.value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.value)||e.api==='getRandomValues'&&Array.isArray(e.value)&&e.value.length===16&&e.value.every(x=>Number.isInteger(x)&&x>=0&&x<=255));
-  if(identityTape.some(e=>!validIdentity(e)))throw Error('IDENTITY_REPLAY_VALUE_INVALID');
-  const identityNext=api=>{try{return identityRead(api);}catch(e){denied=e.message;throw e;}};
-  const identityRead=api=>{if(boot)throw Error('IDENTITY_BOOT_FORBIDDEN');
-    if(identityIndex===identityTape.length&&identityProducer){const e=identityProducer.next(api);if(!validIdentity(e)||e.api!==api)throw Error('IDENTITY_NATIVE_VALUE_INVALID');identityTape.push(clone(e));}
-    const e=identityTape[identityIndex];if(!e)throw Error('IDENTITY_REPLAY_MISSING');if(e.api!==api)throw Error('IDENTITY_REPLAY_API_MISMATCH');identityIndex++;
-    return clone(e.value);
-  };
-  const crypto={randomUUID:()=>identityNext('randomUUID'),getRandomValues:a=>{if(Object.prototype.toString.call(a)!=='[object Uint8Array]'||a.length!==16)throw Error('IDENTITY_RANDOM_VALUES_SHAPE');a.set(identityNext('getRandomValues'));return a;}};
-  const syncIdentityRecord=()=>{if(冷记录请求)冷记录请求.identityEntropy={version:1,entries:clone(identityTape.slice(0,identityIndex)),used:identityIndex};};
-  const identityPreview=fn=>{const start=identityIndex;identityPreviewDepth++;try{return fn();}finally{identityIndex=start;identityPreviewDepth--;syncIdentityRecord();}};
-  globalThis.crypto = crypto;
-  const setTimeout = () => 0, setInterval = () => 0, clearTimeout = () => {}, clearInterval = () => {};
-  const eventOn = (event, handler) => { handlers.push({ event, handler }); return {stop(){}}; };
-  const eventMakeFirst = () => ({stop(){}}), eventMakeLast = () => ({stop(){}}), eventClearAll = () => {};
-  const $ = () => ({ on(){}, off(){} });
-  const getContext = () => localContext;
-  const initializeGlobal = (name, fn) => { globalThis[name] = fn; };
-  const waitGlobalInitialized = async () => {};
-  const Mvu = { events: {VARIABLE_UPDATE_ENDED: 'private-update'}, getMvuData: (target) => {
-    if(target?.type!=='message')return deny('MVU_READ_SCOPE_UNPROVEN');
-    const index=target.message_id==='latest'?localContext.chat.length-1:target.message_id;
-    if(!Number.isSafeInteger(index)||index<0)return null;
-    const message=localContext.chat[index],page=message?.swipe_id??0;
-    return Number.isSafeInteger(page)&&page>=0?message?.variables?.[page]??null:null;
-  }, replaceMvuData: () => deny('MVU_WRITE') };
-  globalThis.Mvu = Mvu;
-  const SillyTavern = {getContext}; globalThis.SillyTavern = SillyTavern;
-  const injectPrompts = (...args) => {if (!boot) effectAttempts.push({kind:'inject',args:clone(args)});};
-  const uninjectPrompts = (...args) => {if (!boot) effectAttempts.push({kind:'uninject',args:clone(args)});};
-  const toastr = { info: () => deny('UI'), warning: () => deny('UI'), error: () => deny('UI') };
-  const fetch = () => deny('NETWORK'), localStorage = { getItem: () => deny('STORAGE'), setItem: () => deny('STORAGE') };
-  const __exports = {};
-function 记制作停工事件(顶层, 主角, 目标, 原因, 序) {
-  const 名 = String(目标?.制作专属?.目标物品名 || 目标?.物品名 || '');
-  if (!名 || !原因) return null;
-  return 同步记剧情通知事实事件(顶层, '制作停工',
-    `《注意！！！由于${原因}，{{user}}暂时无法继续制作${名}，此前完成的部分仍保留，请描写停下手中工作的经过。》`,
-    JSON.stringify(['制作停工', String(目标?._实例ID || ''), 序]));
-}
-function 制作状态账(顶层, 目标) {
-  const 身份 = String(目标?._实例ID || '').trim();
-  if (!身份) return null; // 无可靠实例身份：不凑身份、不记账、不发停工
-  // 可靠线：必须完整时间线状态可证（缺时间线状态时 移动线号 会回落 1，不得据此伪造可靠身份）
-  const 派0 = 顶层?._派生;
-  if (!派0 || !派0.时间线状态 || typeof 派0.时间线状态 !== 'object' || Array.isArray(派0.时间线状态)) return null;
-  const 线 = 剧情通知现线(派0);
-  if (线 === null) return null;
-  const w = 剧情通知仓(顶层);
-  if (!w.制作状态 || typeof w.制作状态 !== 'object' || Array.isArray(w.制作状态)) w.制作状态 = {};
-  let 账 = w.制作状态[身份];
-  // 旧线账（线不一致/线不可证）必须重建且未武装：旧线已推进不得被当前轮误用
-  if (!账 || typeof 账 !== 'object' || Array.isArray(账) || 账.线 !== 线) {
-    账 = { 线, 已用时间: Number(目标?.制作专属?.已用时间) || 0, 已推进: false, 停工: '', 停工序号: 0 };
-    w.制作状态[身份] = 账;
-  }
-  return 账;
-}
-function 制作停工原因(数据, 主角, 制, 工具门, 环境门) {
-  if (!工具门) {
-    const 需 = Array.isArray(制?.所需工具) ? 制.所需工具.filter(Boolean) : [];
-    return 需.length ? ('手边找不到可用工具（' + 需.join(' 或 ') + '）') : '缺少所需工具';
-  }
-  if (!环境门) return 制作环境失败原因(数据, 主角, 制?.所需环境, 制?.所需设施);
-  return '';
-}
-function 制作环境失败原因(数据, 主角, 所需环境, 所需设施) {
-  return 结构化制作环境判定(数据, 所需环境, 所需设施);
-}
-function data_顶层(数据) { return (数据 && 数据.顶层 && typeof 数据.顶层 === 'object') ? 数据.顶层 : {}; }
-function 清制作状态(顶层, 目标) {
-  const 身份 = String(目标?._实例ID || '').trim();
-  if (!身份) return;
-  const w = 顶层?._派生?.$剧情通知;
-  if (w && w.制作状态 && typeof w.制作状态 === 'object' && !Array.isArray(w.制作状态)) delete w.制作状态[身份];
-}
-function 清扫制作状态(顶层, 主角) {
-  const w = 顶层?._派生?.$剧情通知;
-  if (!w || !w.制作状态 || typeof w.制作状态 !== 'object' || Array.isArray(w.制作状态)) return;
-  const 派0 = 顶层?._派生;
-  const 有完整线 = !!(派0 && 派0.时间线状态 && typeof 派0.时间线状态 === 'object' && !Array.isArray(派0.时间线状态));
-  const 线 = 有完整线 ? 剧情通知现线(派0) : null;
-  const 活身份 = new Set(背包栏(主角).filter(it => it?.制作专属).map(it => String(it._实例ID || '').trim()).filter(Boolean));
-  // 物品已不在（转成品/移除）+ 旧线账（线不符/线不可证）一并清：即使当下未制作，也不让旧账永久增长
-  for (const 键 of Object.keys(w.制作状态)) {
-    const 账 = w.制作状态[键];
-    if (!活身份.has(键) || 线 === null || !账 || typeof 账 !== 'object' || 账.线 !== 线) delete w.制作状态[键];
-  }
-}
-function 记制作停工(顶层, 主角, 目标, 原因, 账) {
-  if (!账) return null;
-  if (账.停工) return null; // 已处停工态（含换原因）：不重播、不再记
-  const 序 = (Number.isSafeInteger(账.停工序号) ? 账.停工序号 : 0) + 1;
-  // 先造事件：成功才落账（失败不写成已停工，避免以后漏发）
-  const 身份 = 记制作停工事件(顶层, 主角, 目标, 原因, 序);
-  if (!身份) throw new Error('制作停工通知事件存储失败');
-  账.停工 = 原因;
-  账.停工序号 = 序;
-  return 身份;
-}
-function 记制作完成通知(顶层, 半成品ID, 新成品ID, 物品名) {
-  if (!顶层 || typeof 顶层 !== "object") return null;
-  const 名 = String(物品名 == null ? "" : 物品名).trim();
-  if (!名) return null;
-  const 派 = 顶层._派生;
-  const 半ID = String(半成品ID == null ? "" : 半成品ID).trim();
-  const 成ID = String(新成品ID == null ? "" : 新成品ID).trim();
-  if (!半ID || !成ID) return null;
-  const 回执 = 派 && 派.结果回执ID ? 派.结果回执ID["制作结果"] : null;
-  const 序号 = Number(派 && 派.日志序号);
-  if (!回执 || !Number.isSafeInteger(序号) || 序号 <= 0) return null;
-  const 正文 = "《注意！！！{{user}}已完成" + 名 + "的制作，请描写最后的加工过程与成品的实际状况。》";
-  const 事实键 = (typeof 第三批结果事实键 === "function") ? 第三批结果事实键("制作完成", [半ID, 成ID], "制作结果", 回执, 序号) : JSON.stringify(["制作完成", 半ID, 成ID, 回执, 序号]);
-  const 身份 = 同步记剧情通知事实事件(顶层, "制作完成", 正文, 事实键);
-  if (!身份) throw new Error("制作完成通知事件存储失败");
-  if (typeof 撤未交付制作停工 === "function") 撤未交付制作停工(顶层, 半ID);
-  return 身份;
-}
-function 撤未交付制作停工(顶层, 半成品实例ID) {
-  const id = String(半成品实例ID || '').trim();
-  if (!id) return 0;
-  const w = 剧情通知仓(顶层), src = 剧情通知归属(顶层), line = 剧情通知现线(顶层?._派生);
-  const chat = src?.聊天 || '';
-  if (!chat || line === null || !Array.isArray(w.事件)) return 0;
-  let removed = 0;
-  for (let i = w.事件.length - 1; i >= 0; i--) {
-    const e = w.事件[i];
-    if (!e || e.类型 !== '制作停工' || e.已交付 === true || e.聊天 !== chat || e.线 !== line) continue;
-    let outer = null, inner = null;
-    try { outer = JSON.parse(String(e.事实键 || '')); inner = Array.isArray(outer) ? JSON.parse(String(outer[0] || '')) : null; } catch { continue; }
-    if (!Array.isArray(inner) || inner[0] !== '制作停工' || String(inner[1] || '') !== id) continue;
-    w.事件.splice(i, 1);  removed++;
-  }
-  return removed;
-}
-function 剧情通知现线(派){return 决战重围现线(派);}
-function 用药病名可读(病名) {
-  const s = String(病名 == null ? '' : 病名).trim();
-  return !!s && !/(未知|不明|待确认|未命名|不确定|疑似)/.test(s);
-}
-function 用药部位命中(目标, 疾病部位) {
-  const a = String(目标 == null ? '' : 目标).trim();
-  const b = String(疾病部位 == null ? '' : 疾病部位).trim();
-  if (!a || !b) return false;
-  if (a === '任意') return true;
-  if (a === '全身' || b === '全身') return true;
-  if (a === '各肢体') return new Set(['左上臂', '右上臂', '左下臂', '右下臂', '左大腿', '右大腿', '左小腿', '右小腿']).has(b);
-  return a === b;
-}
-function 用药适用命中(疾病名, 适用) {
-  const d = String(疾病名 == null ? '' : 疾病名).trim();
-  return !!d && Array.isArray(适用) && 适用.some(k => {
-    const s = String(k == null ? '' : k).trim();
-    return !!s && (d.includes(s) || s.includes(d));
-  });
-}
-function 选择用药未治病症(归属, 请求部位, 药部位, 药适用) {
-  const 疾病 = 目标疾病集(归属);
-  const 部位 = 请求部位 || 药部位 || '';
-  if (!部位) return null;
-  const 候选 = Object.values(疾病 || {}).filter(d => {
-    if (!d || d.状态 !== '未治愈' || !用药病名可读(d.疾病名)) return false;
-    if (!用药部位命中(部位, d.部位)) return false;
-    return !用药适用命中(d.疾病名, 药适用);
-  });
-  return 候选.length === 1 ? 候选[0] : null;
-}
-function 第三批结果事实键(类型, 事实身份, 结果键, 回执ID, 日志序号 = 0) {
-  const t = String(类型 || '').trim(), r = String(结果键 || '').trim(), id = String(回执ID || '').trim();
-  const n = Number(日志序号);
-  if (!t || !r || !id || !Number.isSafeInteger(n) || n < 0) return '';
-  const f = Array.isArray(事实身份) ? 事实身份.map(x => String(x == null ? '' : x)) : String(事实身份 || '');
-  if (Array.isArray(f) && f.some(x => !x)) return '';
-  if (!Array.isArray(f) && !f) return '';
-  return JSON.stringify([t, f, r, id, n]);
-}
-function 记用药未治通知(顶层, 药名, 病名, 药实例ID) {
-  const 派 = 顶层?._派生 || (顶层._派生 = {}), 线 = 剧情通知现线(顶层?._派生);
-  const 回执 = 派.结果回执ID?.使用结果, 序号 = Number(派.日志序号);
-  const 药 = String(药名 || '').trim(), 病 = String(病名 || '').trim(), 实例 = String(药实例ID || '').trim();
-  if (!药 || !病 || !实例 || 线 === null || !Number.isSafeInteger(序号) || 序号 < 1) return null;
-  const 事实键 = 第三批结果事实键('用药未治', [实例, '主角', String(线), 病], '使用结果', 回执, 序号);
-  if (!事实键) return null;
-  const 正文 = `《注意！！！{{user}}已使用${药}，这次用药未对原有的${病}起到治疗作用，请结合当前症状描写用药后的身体状况。》`;
-  return 记剧情通知事件(顶层, '用药未治', 正文, 事实键);
-}
-function 决战重围现线(派) {
-  const n = 派?.时间线状态?.当前序号;
-  return Number.isSafeInteger(n) && n >= 1 ? n : null;
-}
-function 记决战重围事件(顶层, 地点) {
-  const w = 剧情通知仓(顶层);
-  if (!w.决战重围 || typeof w.决战重围 !== 'object' || Array.isArray(w.决战重围)) w.决战重围 = { 认领: '', 周期: '' };
-  const 线 = 决战重围现线(顶层?._派生);
-  const 基准 = 决战重围周期基准(顶层);
-  if (线 === null || !决战重围到点(顶层)) return null;
-  const 周期 = JSON.stringify([线, 基准]);
-  if (w.决战重围.周期 === 周期 && w.决战重围.认领) return w.决战重围.认领; // 同周期已生产/已消费：不重复
-  const 处 = String(地点 || 顶层?.地点 || '');
-  if (!处) return null; // 地点不可证：不编事件（保持待触发）
-  const 身份 = 记剧情通知事件(顶层, '决战重围',
-    `《注意！！！玛丽·安安排的烬骨、歌者和王骸已在${处}将{{user}}包围，常规退路已被封住，请描写重围形成后的处境。》`,
-    JSON.stringify(['决战重围', 周期]));
-  if (身份) w.决战重围 = { 认领: String(身份), 周期 };
-  return 身份;
-}
-function 记口罩耗尽事实(顶层, 数据, 主角, 物品) {
-  // 会累积＝按 算暴露等级最终 与 环序/级序 同源判断（与 暴露结算 同一口径）：仅当
-  //   暴露等级 < 环境要求 才累积；耗尽后降为中暴露，环境同级/更低则不累积；能力豁免计入。
-  //   环境枚举外/不可证不猜；已感染由既有感染事件/现况承接。
-  const 环序 = { 清朗: 0, 灰霾: 1, 暗雾: 2, 瘴流: 3 };
-  const 级序 = { 高暴露: 0, 中暴露: 1, 低暴露: 2, 无暴露: 3 };
-  const 环境 = String(顶层?.环境感染度 || '');
-  const 已感染 = 主角?.感染倒计时?.是否感染 === true;
-  let 会累积 = false;
-  try {
-    if (Object.prototype.hasOwnProperty.call(环序, 环境)) {
-      const 等级 = (typeof 算暴露等级最终 === 'function') ? 算暴露等级最终(顶层, 主角?.装备) : '无暴露';
-      if (Object.prototype.hasOwnProperty.call(级序, 等级)) 会累积 = 级序[等级] < 环序[环境];
-    }
-  } catch (e) { 会累积 = false; }
-  // 已感染由既有感染事件/现况承接，不再声称「开始累积」→ 恒用通用版
-  const 正文 = (会累积 && !已感染)
-    ? '注意：{{user}}呼吸时感到口罩内的空气变得沉重、夹有异味，请结合当前身体状况描写轻咳、喉咙不适等可察觉的反应。'
-    : '注意：{{user}}呼吸时感到口罩内的空气变得沉重、夹有异味，请描写这些能察觉的变化。';
-  // 生产键＝物品稳定身份（稳定，不含时刻）：同一物品只有在真实跨零时才推进序号；
-  // 无可靠身份退回「无身份」桶（仍由序号去重，不按物品名凑身份）。
-  const 身份 = String(物品?._实例ID || '').trim();
-  const 键 = JSON.stringify(['口罩耗尽', 身份 || '无身份']);
-  return 同步记剧情通知事实事件(顶层, '口罩耗尽', 正文, 键);
-}
-function 空气感染通知归属(数据, 角色) {
-  if (!角色) return { 生产键: JSON.stringify(['空气感染', '主角']), 名称: '{{user}}' };
-  const 命中 = Object.entries(数据?.角色?.重要角色 || {}).filter(([, 对象]) => 对象 === 角色);
-  if (命中.length !== 1) throw new Error('空气感染角色来源不可唯一定位');
-  const 键 = 命中[0][0];
-  const 卡们 = Array.isArray(数据?.角色?.登场人物卡片) ? 数据.角色.登场人物卡片 : [];
-  const 卡 = 卡们.filter(x => x && x.NPC识别名 === 键);
-  let 卡身份 = '';
-  if (!Object.prototype.hasOwnProperty.call(数据?.角色?.路人角色 || {}, 键) && 卡.length === 1) {
-    const 身 = String(卡[0]._身份 || '').trim();
-    if (/^[CB](?:[0-9]+|X)H(?:[0-9a-z]{1,8}|X)F(?:[0-9]+|X)P(?:[0-9]+|X)N[0-9]{1,4}$/.test(身) && !/^[CB]XH/.test(身) && 卡们.filter(x => x && x._身份 === 身).length === 1) 卡身份 = 身;
-  }
-  return { 生产键: JSON.stringify(['空气感染', '角色', '重要角色', 键, 卡身份]), 名称: String(角色.角色名 || 角色.姓名 || 角色.名称 || 键) };
-}
-function 空气暴露感染(数据, 角色 = null, 角色名 = '') {
-  const 顶层 = 数据?.顶层;
-  const 持有者 = 角色 || 数据?.主角;
-  const 感染 = 角色 ? 持有者?.角色感染倒计时 : 持有者?.感染倒计时;
-  const 暴露度 = 角色 ? 持有者?.角色暴露度 : 持有者?.暴露度;
-  const 生命状态 = 角色 ? 持有者?.角色生命状态 : 持有者?.生命状态;
-  if (!顶层 || !持有者 || !感染 || 生命状态 !== '存活' || 感染.是否感染 === true) return false;
-  if (!感染度门槛(顶层) || (Number(暴露度?.累计暴露时长) || 0) < 60) return false;
-  感染.是否感染 = true;
-  感染.感染时间 = String(顶层.时间 || '');
-  感染.剩余分钟 = 100;
-  感染.健康已扣除 = 0;
-  感染.治愈窗口剩余 = 20;
-  感染.是否可救治 = true;
-  if (!角色) 顶层._感染已初始化 = true;
-  const 归属 = 空气感染通知归属(数据, 角色);
-  const 通知身份 = 同步记剧情通知事实事件(顶层, '灰缕症感染', `《注意！！！${归属.名称}因空气暴露感染了灰缕症，请结合当前身体状态，在正文中描写感染后的表现。》`, 归属.生产键);
-  if (!通知身份) throw new Error('空气感染通知事件存储失败');
-  return true;
-}
-function 发食物新病通知(顶层, 数据, 新病) {
-  if (!新病 || !新病.疾病ID) return null;
-  const 归属 = 空气感染通知归属(数据, null);
-  const 身份 = 同步记剧情通知事实事件(顶层, '食物新病',
-    `《注意！！！{{user}}此前的饮食引发了${新病.病名}，请结合当前身体状况描写发作时的表现。》`,
-    JSON.stringify(['食物新病', 归属.生产键, 新病.疾病ID]));
-  if (!身份) throw new Error('食物新病通知事件存储失败');
-  return 身份;
+  return [补给 ? '【当前场景】\n' + 补给 : '',
+    行程 ? '【当前路线】\n' + 行程 : '',
+    长休 ? '【安全推进时间】\n' + 长休 : '',
+    制作.length ? '【制作】\n' + 制作.join('\n') : '',
+    敌情.length ? '【人物与敌情】\n' + 敌情.join('\n')
+      + '\n幕后状态只供描写角色能察觉的表现。冷却已结束仍需满足蓄力、体能与伤势等使用条件。范围仅反映当前站位，受击以实际经过为准。' : '',
+    身体.length ? '【身体与资源】\n' + 身体.join('\n') : '',
+    设备.length ? '【设备】\n' + 设备.join('\n') : '']
+    .filter(Boolean).join('\n\n');
 }
 
-  let notificationBinding=null,notificationSource=null;
-  const recordedNotificationSource=options.notificationReplay;
-  const sourceShape=s=>s&&Object.keys(s).sort().join(',')==='chatId,index,line,revision,swipeId,uid,version'&&s.version===1&&typeof s.chatId==='string'&&s.chatId&&typeof s.uid==='string'&&s.uid&&typeof s.revision==='string'&&s.revision&&Number.isSafeInteger(s.index)&&s.index>=0&&Number.isSafeInteger(s.swipeId)&&s.swipeId>=0&&Number.isSafeInteger(s.line)&&s.line>0;
-  if(recordedNotificationSource!==undefined&&!sourceShape(recordedNotificationSource))throw Error('NOTIFICATION_REPLAY_SOURCE_INVALID');
-  function 剧情通知归属(顶层) {
-    const b=notificationBinding, owner=options.notificationOwner;
-    if(recordedNotificationSource!==undefined){
-      if(!notificationSource||顶层?._派生?.时间线状态?.当前序号!==notificationSource.line)throw Error('NOTIFICATION_REPLAY_TIMELINE_CHANGED');
-      return {聊天:notificationSource.chatId,线:notificationSource.line,楼:notificationSource.index,页:notificationSource.swipeId};
-    }
-    if(!b||!isNotificationLedgerOwner(owner)||!owner.alive()||!owner.checkSourceLease(b.lease))return null;
-    const p=顶层?._派生?.时间线状态?.当前序号;
-    if(!Number.isSafeInteger(p)||p!==b.line)throw Error('NOTIFICATION_TIMELINE_CHANGED');
-    return {聊天:b.lease.chatId,线:p,楼:b.lease.index,页:b.lease.swipeId??0};
-  }
-  function 新剧情通知(顶层,类型,正文,事实键) {
-    const a=剧情通知归属(顶层),w=剧情通知仓(顶层);
-    if(!a||!String(正文||'').trim()||!String(事实键||'')||!Number.isSafeInteger(w.序号)||w.序号<0||!Number.isSafeInteger(w.序号+1))return null;
-    return {身份:JSON.stringify([a.聊天,a.线,a.楼,a.页,w.序号+1]),类型:String(类型),正文:String(正文).trim(),聊天:a.聊天,线:a.线,源楼:a.楼,源页:a.页,事实键:String(事实键),来源已证:true,已交付:false};
-  }
-  function 记剧情通知事件(顶层,类型,正文,事实键) {
-    const a=剧情通知归属(顶层);if(!a)return null;
-    const w=剧情通知仓(顶层),old=w.事件.find(x=>x&&x.类型===类型&&x.事实键===String(事实键)&&x.聊天===a.聊天&&x.线===a.线&&x.源楼===a.楼&&x.源页===a.页);
-    if(old)return old.身份;const e=新剧情通知(顶层,类型,正文,事实键);if(!e)return null;w.序号+=1;w.事件.push(e);return e.身份;
-  }
-  function 剧情通知仓(顶层) {
-  const p = 顶层._派生 || (顶层._派生 = {});
-  if (!p.$剧情通知 || typeof p.$剧情通知 !== 'object' || Array.isArray(p.$剧情通知)) p.$剧情通知 = { 序号: 0, 生产序号: {}, 旧提示: [], 事件: [], 行军: null };
-  const w = p.$剧情通知;
-  if (!Array.isArray(w.事件)) w.事件 = [];
-  w.事件 = w.事件.filter(e => !e || e.类型 !== '封锁停程' || e.已交付 === true);
-  if (!w.生产序号 || typeof w.生产序号 !== 'object' || Array.isArray(w.生产序号)) w.生产序号 = {};
-  return w;
-}
-  function 同步记剧情通知事实事件(顶层, 类型, 正文, 生产键, 明归 = null) {
-  const w = 剧情通知仓(顶层), key = String(生产键 || '');
-  const n = Object.prototype.hasOwnProperty.call(w.生产序号, key) ? w.生产序号[key] : 0;
-  if (!key || !Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(n + 1)) return null;
-  const id = 记剧情通知事件(顶层, 类型, 正文, JSON.stringify([key, n + 1]), 明归);
-  if (id) w.生产序号[key] = n + 1;
-  return id;
-}
-
-  // ============================================================
-// 冷代码结算（全量版）
-// 覆盖全部机械计算：时间批量结算、派生计算、跳跃/回归/生理周期/暴露等
-// 挂载：Mvu.events.VARIABLE_UPDATE_ENDED（每次 MVU 变量更新后结算）
-// 冷代码写入的 _ 前缀字段：
-// 顶层._上次结算时间 / 顶层._派生 / 顶层._死亡已处理 / 顶层._感染已初始化
-// 疾病._恶化累加
-// 输入侧由叙事维护（时间/气温/附加环境/装备/行动标签/难度/环境感染度等）
-// 所有机械结算与派生值由本脚本计算，叙事不维护。
-// ============================================================
-
-// ============================================================
-// 热重载安全：同一页面内本脚本被替换/重复导入（含双份脚本树）时，旧实例退场，不留双份监听与残留
-//   · 代次登记挂在父页 <html> 上（不写 window.top 直属性，免被框架卸载时的还原动作清掉）
-//   · 新实例装载先调旧实例 退场()；脚本退场() 内 eventClearAll() 摘掉本 iframe 的全部事件监听
-//   · 长生命周期回调开头判 脚本在任()：旧实例即便仍被事件触发也直接返回
-// ============================================================
-// Inserted into the isolated cold candidate; no business formula is replaced.
-let 冷记录请求 = null;
-let 冷记录段 = null;
-let 冷绑定请求 = null;
-let 冷取样驱动 = null; // Only installed in a private isolated factory; normal entry remains unchanged.
-let 冷取样目标 = null;
-let 冷跳跃在途 = false;
-let 冷跳跃段驱动 = null;
-let 冷跳跃目标 = null, 冷跳跃变量 = null;
-function 冷代码绑定取样请求(验证结果, 在任) {
-  if (!脚本在任() || typeof 在任 !== 'function' || !在任() || !验证结果?.ok || !验证结果.plan?.base) return {ok:false,code:'REQUEST_BINDING_REJECTED'};
-  冷绑定请求 = {plan:_.cloneDeep(验证结果.plan),在任};
-  return {ok:true};
-}
-function 冷记录开始(数据) {
-  冷记录请求 = { version: COLD_RECORD_PROTOCOL, notificationSource:clone(notificationSource), identityEntropy:{version:1,entries:[],used:0}, clockMs:Date.now(), entryTime: 数据.顶层?.时间, cursor: 数据.顶层?.时间, segments: [], random: [], acceptedEventCursor:[], completed:false,
-    jumpConsumed: 数据.顶层?.跳跃时间?.跳跃状态 === '请求中' ? {version:1,request:_.cloneDeep(数据.顶层.跳跃时间),actions:[],feeds:[]} : null,
-    binding:冷绑定请求?.在任() ? _.cloneDeep(冷绑定请求.plan) : null };
-}
-function 冷记录随机() {
-  const value = Math.random();
-  if (冷记录请求) 冷记录请求.random.push(value);
-  if (冷记录段) 冷记录段.random.push(value);
-  return value;
-}
-function 取共享接口(名) {
-  const fn = 冷原取共享接口(名);
-  if (!冷记录段 || typeof fn !== 'function') return fn;
-  if (!['成就聚合', '应用成就加成', '结算手机'].includes(名)) return fn;
-  return function (...args) {
-    const out = fn.apply(this, args);
-    if (名 === '结算手机') 冷记录段.phoneCalls++;
-    else 冷记录段.reads.push({ name: 名, args: _.cloneDeep(args), value: _.cloneDeep(out) });
-    return out;
-  };
-}
-function 结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = null, 本段起时 = null) {
-  if (!冷记录请求 || 冷记录段) return 冷原结算(数据, 分钟, 是否睡眠, 跳跃中, 事件, 本段起时);
-  const start = (跳跃中 || 冷跳跃在途) ? 冷记录请求.cursor : 格式化(new Date(数据.顶层.时间).getTime() - 分钟 * 60000);
-  const segment = { start, end: addMin(new Date(start).getTime(), 分钟), minutes: 分钟,
-    sleep: 是否睡眠, jump: 跳跃中, before: _.cloneDeep(数据), randomOffset:冷记录请求.random.length,
-    random: [], reads: [], phoneCalls: 0 };
-  冷记录段 = segment;
-  const 完成=result=>{
-    segment.after = _.cloneDeep(数据);
-    冷记录请求.segments.push(segment);
-    冷记录请求.cursor = segment.executedEnd;
-    if(segment.partial)throw {coldPrefixPause:true,state:_.cloneDeep(数据),time:冷取样目标.time,
-      natural:{start,end:segment.end,minutes:分钟,sleep:是否睡眠,jump:跳跃中,prefixMinutes:segment.executedMinutes,before:segment.before}};
-    return result;
-  };
-  const 失败=error=>{
-    if(error?.coldDeath){
-      segment.after=_.cloneDeep(error.coldDeath.state);segment.stoppedByDeath=true;segment.executedEnd=error.coldDeath.time;
-      segment.executedMinutes=Math.max(0,minutesBetween(error.coldDeath.time,start));
-      if(!冷记录请求.segments.includes(segment))冷记录请求.segments.push(segment);
-      冷记录请求.cursor=error.coldDeath.time;
-    }
-    throw error;
-  };
-  let 异步=false;
-  try {
-    const 截点 = 冷取样目标 && 冷跳跃在途 && 冷取样目标.time < 冷取样目标.endTime &&
-      冷取样目标.time >= start && 冷取样目标.time < segment.end;
-    const 实分 = 截点 ? Math.max(0,minutesBetween(冷取样目标.time,start)) : 分钟;
-    segment.executedMinutes=实分;segment.partial=!!截点;segment.executedEnd=截点?冷取样目标.time:segment.end;
-    const result = 冷跳跃在途 && 冷跳跃段驱动
-      ? 冷跳跃段驱动(数据,实分,是否睡眠,跳跃中,事件,start,segment.executedEnd)
-      : 冷原结算(数据, 实分, 是否睡眠, 跳跃中, 事件, start);
-    if(result&&typeof result.then==='function'){
-      异步=true;return result.then(完成).catch(失败).finally(()=>{冷记录段=null;});
-    }
-    return 完成(result);
-  } catch(error) {
-    return 失败(error);
-  } finally { if(!异步)冷记录段 = null; }
-}
-async function 跳跃结算(数据, ...参数) {
-  const 原在途=冷跳跃在途,原目标=冷跳跃目标,原变量=冷跳跃变量;冷跳跃在途=true;
-  冷跳跃目标=参数[0];冷跳跃变量=参数[1];
-  try{return await 冷原跳跃结算(数据,...参数);}
-  catch(error){
-    if(!冷取样目标||!error?.coldPrefixPause)throw error;
-    error.state.顶层.时间=error.time;error.state.顶层._上次结算时间=error.time;
-    就地同步(数据,error.state);冷取样目标.natural=error.natural;
-    return {成功:true,仅私有前缀:true}; // No archive/commit receipt; mechanical pause only.
-  }finally{冷跳跃在途=原在途;冷跳跃目标=原目标;冷跳跃变量=原变量;}
-}
-
-// Candidate-only observation; original handlers retain their formulas/order.
-const 冷一次性请求键 = ['营养补记申报','操作序列','生火请求','装备请求','饮食请求','洗澡请求','设备开关请求','使用请求','制作请求','制作标记请求','充电请求','丢弃请求','拆分请求','储藏点请求','赠予请求'];
-const 冷空请求 = v => v == null || v === '' || Array.isArray(v) && v.length === 0;
-function 处理即时请求(数据, ...参数) {
-  const journal=冷记录请求?.jumpConsumed;
-  if(!journal)return 冷原处理即时请求(数据,...参数);
-  const before=冷一次性请求键.filter(k=>!冷空请求(数据.顶层?._派生?.[k])).map(k=>({path:['顶层','_派生',k],before:_.cloneDeep(数据.顶层._派生[k])}));
-  const time=数据.顶层.时间,inputCursor=_.cloneDeep(冷记录请求.acceptedEventCursor);
-  const out=冷原处理即时请求(数据,...参数);
-  for(const action of before)journal.actions.push({...action,time,inputCursor,cleared:冷空请求(_.get(数据,action.path))});
-  return out;
-}
-async function 路径移动结算(数据, ...参数) {
-  const journal=冷记录请求?.jumpConsumed,request=数据.顶层?._派生?.移动请求;
-  if(!journal||冷空请求(request))return await 冷原路径移动结算(数据,...参数);
-  const before=_.cloneDeep(request),time=数据.顶层.时间,inputCursor=_.cloneDeep(冷记录请求.acceptedEventCursor);
-  const out=await 冷原路径移动结算(数据,...参数);
-  journal.actions.push({path:['顶层','_派生','移动请求'],before,time,inputCursor,cleared:冷空请求(数据.顶层._派生.移动请求)});
-  return out;
-}
-function 自动进食一日(数据, 分钟, 预演=false) {
-  const journal=冷记录请求?.jumpConsumed;
-  if(预演)return identityPreview(()=>冷原自动进食一日(数据,分钟,预演));
-  if(!journal)return 冷原自动进食一日(数据,分钟,预演);
-  const view=()=>_.cloneDeep({背包:数据.主角.背包,能量:数据.主角.能量,水分:数据.主角.水分,最近三天饮食:数据.主角.饮食?.最近三天饮食??null});
-  const start=冷记录请求.cursor;
-  if(journal.feeds.some(f=>f.start===start))throw Error('JUMP_DAY_REPLAYED');
-  const before=view(),out=冷原自动进食一日(数据,分钟,false);
-  journal.feeds.push({start,minutes:分钟,before,after:view()});return out;
-}
-
-function 冷记录完成(数据) {
-  if(冷记录请求){冷记录请求.completed=true;冷记录请求.endpoint=_.cloneDeep(数据);}
-}
-function 冷代码自然段记录() {
-  if (!脚本在任()) return { ok: false, code: 'STALE_REQUEST' };
-  if (冷绑定请求 && !冷绑定请求.在任()) return { ok:false, code:'STALE_REQUEST' };
-  return { ok: true, record: _.cloneDeep(冷记录请求) };
-}
-
-const 热重载键名 = '冷代码';
-const 热重载书 = (function () {
-  const 取书 = function (宿主) { try { return 宿主.__DSH热重载 || (宿主.__DSH热重载 = {}); } catch (e) { return null; } };
-  try { const 书 = 取书(window.top.document.documentElement); if (书) return 书; } catch (e) { /* 无父页 */ }
-  // 不把 window.top 当权威宿主：框架的清理保护器会在本 iframe 卸载时还原它记录过的父页属性，
-  // 用它会出现「注册表被清空 → 所有实例都判在任」；父页 <html> 上的 expando 不受该还原影响。
-  try { const 书 = 取书(globalThis); if (书) return 书; } catch (e) { /* 忽略 */ }
-  return 取书(globalThis) || {};
-})();
-const 热重载旧 = 热重载书[热重载键名] || null;
-// 代次必须单调唯一（挂在注册表上的自增计数）：条目可能被接管者卸载删除，按「条目代次 + 1」会与复活实例撞号
-const 本脚本代次 = (function () {
-  try {
-    const 键 = '__代次_' + 热重载键名;
-    const n = (Number(热重载书[键]) || 0) + 1;
-    热重载书[键] = n;
-    return n;
-  } catch (e) { return 1; }
-})();
-// 每次装载的唯一身份：在任判定只认令牌 —— 不认代次，也不认 DOM 存在性
-                                                                 
-const 本实例令牌 = (function () { try { return Date.now().toString(36) + '-' + 冷记录随机().toString(36).slice(2, 10); } catch (e) { return 'tok-' + 冷记录随机().toString(36).slice(2, 10); } })();
-const 退场栈 = [];
-let 本脚本已销毁 = false;
-function 登记退场(函数) { try { if (typeof 函数 === 'function') 退场栈.push(函数); } catch (e) { /* 忽略 */ } }
-// 候选表（父页 <html> expando，同一脚本的历次装载共用）：每条记录自己的令牌与「已销毁」标记。
-                                                                            
-function 候选表() { try { const 书 = 热重载书; let 表 = 书[热重载键名 + '__候选']; if (!Array.isArray(表)) 表 = 书[热重载键名 + '__候选'] = []; return 表; } catch (e) { return []; } }
-// 在任判定（fail-closed）：自己是候选表里最后一个「未销毁」的候选才算在任；查不到自己 → 不在任。
-// 已销毁的实例永不复位（其 pagehide 之后恒为 false，迟到心跳/异步续体同样拿不到资格）。
-function 脚本在任() {
-  if (本脚本已销毁) return false;
-  try {
-    const 表 = 候选表();
-    for (let i = 表.length - 1; i >= 0; i--) {
-      const 条 = 表[i];
-      if (!条 || 条.已销毁) continue;
-      return 条.令牌 === 本实例令牌;
-    }
-  } catch (e) { return false; }
-  return false;
-}
-// 让位：由新实例装载时调用 —— 只清自己的产物，保留事件监听（本实例若仍存活，新实例日后被移除时可自动复位）
-function 脚本退场() {
-  for (let i = 退场栈.length - 1; i >= 0; i--) { try { 退场栈[i](); } catch (e) { /* 忽略 */ } }
-  退场栈.length = 0;
-}
-// 销毁：绑定自身的 pagehide/unload —— 不可逆退出（标已销毁 + 清产物 + 摘掉本 iframe 的监听）
-function 脚本销毁() {
-  if (本脚本已销毁) return;
-  本脚本已销毁 = true;
-  for (let i = 退场栈.length - 1; i >= 0; i--) { try { 退场栈[i](); } catch (e) { /* 忽略 */ } }
-  退场栈.length = 0;
-  try { const 表 = 候选表(); for (const 条 of 表) if (条 && 条.令牌 === 本实例令牌) 条.已销毁 = true; } catch (e) { /* 忽略 */ }
-  try { if (typeof eventClearAll === 'function') eventClearAll(); } catch (e) { /* 忽略 */ }
-}
-try { 候选表().push({ 令牌: 本实例令牌, 代: 本脚本代次, 时间: Date.now(), 已销毁: false }); } catch (e) { /* 忽略 */ }
-热重载书[热重载键名] = { 代: 本脚本代次, 令牌: 本实例令牌, 退场: 脚本退场 };
-// 让位顺序：先登记自己 → 再叫旧实例让位（旧实例只清产物、保留监听，其自身 pagehide 到来时才标记已销毁）
-try { if (热重载旧 && typeof 热重载旧.退场 === 'function') 热重载旧.退场(); } catch (e) { /* 忽略 */ }
-try { if (typeof $ === 'function') { $(window).on('un' + 'load', 脚本销毁); $(window).on('page' + 'hide', 脚本销毁); } } catch (e) { /* 忽略 */ }
-
-// --- 工具 ---
-const clamp = (v, min, max) => Math.max(min, Math.min(max, Number(v) || 0));
-const minutesBetween = (t1, t2) => (t1 && t2 ? (new Date(t1) - new Date(t2)) / 60000 : 0);
-const hasTag = (tags, t) => Array.isArray(tags) && tags.includes(t);
-// 类型白名单清洗（事件桥可绕过 schema 直写原始类型，字段被写成字符串/标量时统一归一为容器默认，防数组方法 TypeError 中断整轮结算）
-const asArr = v => Array.isArray(v) ? v : [];
-const asObj = v => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
-const 有效时间 = t => { if (t == null) return ''; const ms = new Date(t).getTime(); return Number.isFinite(ms) ? t : ''; };
-// 堆叠件同定义判定：基=名/类型/状态/质量；特=各专属的身份字段。
-const 物品基S = it => it && it.物品名 ? JSON.stringify({ n: it.物品名, t: it.物品类型, s: it.物品状态, q: it.物品质量 }) : '';
-const 物品同定义S = it => {
-  try {
-    if (!it || !it.物品名) return '';
-    const 排 = v => Array.isArray(v) ? v.map(排) : (v && typeof v === 'object' ? Object.keys(v).sort().reduce((c, k) => (c[k] = 排(v[k]), c), {}) : v);
-    // 数量与容器标记不参与身份；物品描述按规则枚举的合并键（名/类型/成色/质量/关键专属）同样不参与。
-    const c = {};
-    for (const k of Object.keys(it)) { if (k === '物品数量' || k === '是否装备' || k === '装备槽位' || k === '物品描述' || k === '_实例ID' || k === '_独立堆叠') continue; c[k] = it[k]; }
-    return JSON.stringify(排(c));
-  } catch (e) { return ''; }
-};
-const _剔 = (o, ks) => { const r = {}; for (const [k, v] of Object.entries(o || {})) if (!ks.includes(k)) r[k] = v; return r; };
-const 物品特S = it => {
-  try {
-    const 组 = [];
-    const 加 = (k, o) => { if (o) 组.push(k + ':' + JSON.stringify(_剔(o, ['当前电量', '剩余电量', '口罩可用剩余时长', '是否开启', '已用时间', '使用次数', '物品数量', '是否在制作', '剩余分钟', '持续时间', '数量']))); };
-    加('食物', it.食物专属); 加('药物', it.药物专属); 加('电器', it.电器专属); 加('电池', it.电池专属); 加('充电宝', it.充电宝专属); 加('口罩', it.口罩专属); 加('子弹', it.子弹专属); 加('燃料', it.燃料专属); 加('生火物', it.生火物专属); 加('遮蔽', it.遮蔽专属); 加('制作', it.制作专属); 加('状态效果', it.状态效果专属); 加('服装', it.服装专属); 加('枪械', it.枪械武器专属); 加('纯铜', it.纯铜专属);
-    return 组.sort().join('|');
-  } catch (e) { return ''; }
-};
-function 背包零数量清理(主角) {
-  const 栏 = 主角?.背包?.物品栏;
-  if (!Array.isArray(栏)) return;
-  for (let i = 栏.length - 1; i >= 0; i--) {
-    const it = 栏[i];
-    if (!it || !it.物品名 || (it.物品数量 != null && Number(it.物品数量) <= 0)) 栏.splice(i, 1);
-  }
-}
-function 背包去重整理(主角, 数据 = null) {
-  const 栏 = 主角?.背包?.物品栏;
-  if (!Array.isArray(栏)) return;
-  const 新栏 = [];
-  for (const it of 栏) {
-    if (!it || !it.物品名) continue; // 空名占位物（schema prefault/解析残缺）直接丢弃
-    if (it.物品数量 != null && Number(it.物品数量) <= 0) continue;
-    // 字段完全相同的非堆叠物品也可能是两件真实物品，不能按内容去重。
-    if (it.是否堆叠 !== true) {
-      // 解析助手可能把「获得两件」写成单条数量 2；下游按记录计负重与装备，先展开成实体。
-      const 件数 = Math.min(9999, Math.max(1, Math.floor(Number(it.物品数量) || 1)));
-      it.物品数量 = 1;
-      新栏.push(it);
-      // 展开＝复制出真正的新件：副件铸新身份（随机源不可用时不造号，退化为无ID件）；源件保留自己的身份
-      const 占集 = (件数 > 1) ? 已占身份集(数据 || { 主角: 主角 }) : null;
-      for (let i = 1; i < 件数; i++) {
-        const 副 = _.cloneDeep(it);
-        副._实例ID = '';
-        if (占集) { const t = 铸身份令牌(占集); if (t) 副._实例ID = t; }
-        新栏.push(副);
-      }
-      continue;
-    }
-    const b = 物品基S(it), 同定义 = 物品同定义S(it);
-    let 命中 = null;
-    for (const 已 of 新栏) {
-      if (!已 || !已.物品名) continue;
-      if (已.是否堆叠 !== true) continue;
-      if (件独立(已) || 件独立(it)) continue; // 拆分/独立条目不自动合回
-      if (物品基S(已) !== b) continue;
-      // 同定义才合并：空专属不得当通配（两侧专属身份必须逐字段相等），且被 物品特S 剔除的现时机械状态
-      // （当前电量/剩余电量/口罩可用剩余时长/是否开启/已用时间/使用次数/是否在制作/剩余分钟/持续时间/数量）
-      // 与 可使用次数/状态效果专属/制作专属 一并参与比较——任一处不同即并存，不静默丢一条的状态。
-      if (物品同定义S(已) !== 同定义) continue;
-      命中 = 已; break;
-    }
-    if (命中) {
-      命中.物品数量 = (Number(命中.物品数量) || 0) + (Number(it.物品数量) || 0);
-    } else 新栏.push(it);
-  }
-  栏.length = 0; 新栏.forEach(x => 栏.push(x));
-}
-// 本地时区格式化（new Date('YYYY-MM-DD HH:mm:ss') 本地解析一致，避免 UTC 偏移）
-const 格式化 = ms => {
-  const d = new Date(ms);
-  const p = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-};
-const addMin = (ms, m) => 格式化(ms + m * 60000);
-const 日期串 = t => String(t || '').slice(0, 10);
-const 现在ms = 顶层 => new Date(顶层?.时间 || Date.now()).getTime();
-// 时间基准（宽松）：Date 解析优先；失败时按数字正则提取（"2025年9月5日 10:00" 等写法亦可）；全失败返回 NaN
-const 时间基准ms = t => {
-  if (t == null) return NaN;
-  const 直 = new Date(t).getTime();
-  if (Number.isFinite(直)) return 直;
-  const m = String(t).match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})(?:\D+(\d{1,2})\D+(\d{1,2})(?:\D+(\d{1,2}))?)?/);
-  if (!m) return NaN;
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
-};
-const 战斗中判定 = 顶层 => hasTag(顶层?.行动标签, '战斗') || 顶层?.情境标志?.战斗中 === true;
-// 污染/感染度门槛：9月7日大风天当天仍属前7天清朗期，2025-09-08（大风天后）起正式开始计算；天灾难度永不计算
-const 感染度门槛 = 顶层 => {
-  if (String(顶层?.当前难度) === '天灾') return false;
-  const t = String(顶层?.时间 || '');
-  const m = t.match(/(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return true; // 时间缺失不拦截（防御性放行）
-  return t.slice(0, 10) < '2025-09-08' ? false : true;
-};
-// 暴露/污染结算（独立于时间线门槛）：仅天灾冻结（无暴露/不累计、口罩耐久不扣）；
-// 浩劫/厄难（含 9/8 前）一律按 环境+口罩 正常派生与累计——未戴口罩=高暴露。
-// 时间线冻结（感染倒计时 = 感染度门槛，9/8 前或天灾）另由 结算感染/感染初始化 承担，两者不可混用。
-const 暴露结算 = 顶层 => String(顶层?.当前难度) !== '天灾'; // 仅天灾冻结（9/7 前浩劫/厄难照常按 环境+口罩 派生与累计——与 感染度门槛 分开维护）
-// 环境污染度前7天门控：9/8 前**所有难度（含天灾）、所有地区**固定清朗（钳制展示字段）。
-// 天灾同样钳制：前 7 天灾殃尚未扩散，环境呈清朗；旧口径把天灾排除，导致 A 线（出生地龙乃中学＝暗雾区）天灾开局显示「暗雾」。
-const 环境污染度门控 = 顶层 => String(顶层?.时间 || '').slice(0, 10) < '2025-09-08';
-// 事件中的 variables 引用（供"检查点生成"调用死亡回归存读档脚本定义的全局写入存档楼层接口）
-let 当前变量 = null;
-// 当前时间批次的临时事件时钟：自然病只能消费其生成后的剩余分钟；不写入持久变量。
-// 结算入口用 try/finally 保存并恢复它，避免异常、外部调用和嵌套结算读到陈旧上下文。
-let 当前自然疾病批次 = null;
-
-// ============================================================
-// 路径系统 · 静态路网数据（AI 不可见，不占 stat_data token）
-// 由 写卡/历史版本/暂不使用/地图工具/_gen_路网.mjs 从同目录 地图路径制作器/map.json 注入（改地图后重跑该生成器）
-// 节点区域: 安全类（清朗区/灰霾区，可走整条路线）| 危险类（暗雾区/瘴流区，只能逐路段推进）
-// 路线各段时间 = 途经节点链逐段分钟，中断时用于定位停靠节点；总时间 = 各段之和
-// ============================================================
 // @@路网_BEGIN@@
 const 路网 = {
   地图ID: "map",
@@ -14168,6 +13483,945 @@ const 路网 = {
 };
 // @@路网_END@@
 
+const 路网节点 = id => 路网.节点表.find(n => n.节点ID === id);
+
+export function coldStoryMovementReport(请求) {
+  return !!请求 && !请求.请求ID && !请求.规划节点链?.length
+    && (请求.等效步行分钟 != null || (请求.路线ID == null || 请求.路线ID === '' || 请求.路线ID === '本轮步行')
+      && typeof 请求.终点节点ID === 'string' && !!请求.终点节点ID);
+}
+
+export function coldInheritedWalkingJump(state) {
+  const top = state.顶层, movement = top?.地图系统?.移动状态, jump = top?.跳跃时间;
+  if (!movement || jump?.跳跃状态 !== '请求中' || movement.途经节点链?.length !== 2 ||
+      jump.跳跃前时间 !== movement.开始时间 ||
+      jump.跳跃分钟数 !== movement.总时间) return false;
+  const [from, to] = movement.途经节点链;
+  if (top.地图系统.当前节点ID !== from || movement.目标节点ID !== to || !路网.路段表.some(edge =>
+      edge.路段ID === movement.路线ID && (edge.起点 === from && edge.终点 === to || edge.起点 === to && edge.终点 === from))) return false;
+  const epoch = value => typeof value === 'string' ? Date.parse(value.replace(' ', 'T') + 'Z') : NaN;
+  return epoch(jump.目标时间) - epoch(jump.跳跃前时间) === movement.总时间 * 60000;
+}
+
+export function coldJumpWrite(path) {
+  return path[0] === '顶层' && path[1] === '跳跃时间';
+}
+
+function coldCancellation(event) {
+  return event.entry.路径.join('.') === '顶层.地图系统.移动状态' && event.entry.值 === null;
+}
+
+export function createColdMechanicalKernel(options) {
+function 结构化篝火条目() { return { 名称: '篝火', 属性: ['火边', '光照充足', { 临界值因素: -10 }], _来源: '篝火' }; }
+function 是结构化篝火(row) { return row?._来源 === '篝火'; }
+function 清理篝火(顶层) {
+  const 派 = 顶层._派生 || (顶层._派生 = {});
+  顶层.附加环境 = asArr(顶层.附加环境).filter(x => !是结构化篝火(x));
+  派.火堆燃料 = null;
+  派.篝火剩余分钟 = 0;
+  派.点火时间 = '';
+  派.篝火地点 = '';
+}
+function 有燃篝火(顶层) {
+  return asArr(顶层?.附加环境).some(是结构化篝火) && Number(顶层?._派生?.篝火剩余分钟) > 0;
+}
+const 手臂部位枚举 = ['左上臂', '右上臂', '左下臂', '右下臂'];
+function 已定义疾病恶化明细(疾病) {
+  if (!疾病 || typeof 疾病 !== 'object') return undefined;
+  const 名称 = String(疾病.疾病名 || '').trim();
+  const 部位 = String(疾病.部位 || '').trim();
+  if (名称 === '动脉破裂') return { 触发条件: '持续恶化', 间隔分钟: 1, 每次减少健康值: 4, 作用部位: 部位 };
+  // schema 的手臂部位枚举为 左上臂/右上臂/左下臂/右下臂，不含泛化「手臂」；只认这四个，其余部位不匹配
+  if (名称 === '手臂骨折' || (名称 === '骨折' && 手臂部位枚举.includes(部位))) return { 触发条件: '持续恶化', 间隔分钟: 30, 每次减少健康值: 1, 作用部位: 部位 };
+  if (名称 === '腹泻') return { 触发条件: '持续恶化', 间隔分钟: 120, 每次减少健康值: 1, 作用部位: 部位 };
+  if (名称 === '肌肉拉伤' || 名称 === '轻感冒' || 名称 === '感冒') return null;
+  return undefined;
+}
+function 应用已定义疾病恶化规则(疾病) {
+  const 明细 = 已定义疾病恶化明细(疾病);
+  if (明细 === undefined) return;
+  if (明细 === null) { if (疾病 && typeof 疾病 === 'object') delete 疾病.健康损失明细; return; }
+  疾病.健康损失明细 = 明细;
+}
+function 抑制疾病(病) {
+  病.状态 = '抑制中';
+  病.治愈方式 = '药物治疗';
+  病.治愈剩余时间 = 0;
+  病.自然自愈计时 = false;
+  病._恶化累加 = 0;
+}
+function 结算已抑制疾病(数据) {
+  const 疾病表 = [数据.主角?.疾病];
+  for (const 类 of ['重要角色', '路人角色']) {
+    for (const r of Object.values(数据.角色?.[类] || {})) 疾病表.push(r?.角色疾病);
+  }
+  for (const 表 of 疾病表) {
+    for (const 病 of Object.values(表 || {})) if (病?.状态 === '抑制中') 抑制疾病(病);
+  }
+}
+
+function 应用疾病治疗状态(疾病, 效果列表 = null, 疾病ID = '') {
+  if (!疾病 || typeof 疾病 !== 'object') return;
+  const 状态 = String(疾病.状态 || ''), 方式 = String(疾病.治愈方式 || '');
+  const 自然 = 方式 === '自然自愈' && (状态 === '未治愈' || 状态 === '治愈中');
+  const 药物 = 方式 === '药物治疗' && 状态 === '治愈中';
+  if (!自然 && !药物) return;
+  delete 疾病.健康损失明细;
+  if (Object.prototype.hasOwnProperty.call(疾病, '_恶化累加')) 疾病._恶化累加 = 0;
+  if (药物 && Array.isArray(效果列表) && 疾病ID) {
+    for (let i = 效果列表.length - 1; i >= 0; i--) if (效果列表[i]?.来源 === 疾病ID) 效果列表.splice(i, 1);
+  }
+}
+function 主角疾病路径(疾病ID) { return ['主角', '疾病', String(疾病ID)]; }
+function 确保腹泻水分效果(疾病ID, 疾病, 效果列表, 持有者 = '主角', 结束路径 = null) {
+  if (疾病?.疾病名 !== '腹泻' || !疾病ID || !Array.isArray(效果列表)) return;
+  const 效果ID = 疾病ID + '_水分';
+  const 目标变量 = 持有者 + '.水分消耗速度';
+  const 同源 = 效果 => 效果?.效果ID === 效果ID || (效果?.来源 === 疾病ID && 效果?.目标变量 === 目标变量);
+  const 自然自愈保留 = 疾病.治愈方式 === '自然自愈' && (疾病.状态 === '未治愈' || 疾病.状态 === '治愈中');
+  if (!['未治愈', '抑制中'].includes(疾病.状态) && !自然自愈保留) {
+    for (let i = 效果列表.length - 1; i >= 0; i--) if (同源(效果列表[i])) 效果列表.splice(i, 1);
+    return;
+  }
+  const 路径 = Array.isArray(结束路径) && 结束路径.length && 结束路径.every(x => typeof x === 'string' && x && !['__proto__', 'prototype', 'constructor'].includes(x))
+    ? 结束路径.slice() : (持有者 === '主角' ? 主角疾病路径(疾病ID) : null);
+  if (!路径) return; // 同伴缺少自身容器路径：不造指向别处的效果
+  const 已存在 = 效果列表.find(同源);
+  if (已存在) { 已存在.结束条件 = { 变量路径: 路径, 判定: '不存在' }; return; } // 幂等：只校正路径，不叠加
+  const 时长 = Number(疾病.治愈剩余时间);
+  效果列表.push({
+    效果ID, 效果名称: '腹泻脱水倾向', 目标变量,
+    数值: 100, 类型: 'percent', 部位: '全身',
+    剩余分钟: Number.isFinite(时长) && 时长 > 0 ? 时长 : null,
+    结束条件: { 变量路径: 路径, 判定: '不存在' },
+    来源: 疾病ID,
+  });
+}
+function 铜毒通知仍有效(数据, 事件) {
+  if (!事件 || 事件.类型 !== '铜毒') return true;
+  let 键; try { 键 = JSON.parse(事件.事实键); } catch { return false; }
+  if (!Array.isArray(键) || 键[0] !== '铜毒') return false;
+  const c = 数据?.敌人?.感染者敌人?.[键[1]]?.铜毒;
+  return c?.状态 === '活动' && c._提示身份 === 事件.身份
+    && 数据?.顶层?._派生?.时间线状态?.当前序号 === 事件.线;
+}
+function 维护铜毒状态(数据) {
+  const 表 = 数据?.敌人?.感染者敌人 || {};
+  for (const [id, e] of Object.entries(表)) {
+    if (!e || typeof e !== 'object') continue;
+    const c = e.铜毒;
+    const 旧 = Object.prototype.hasOwnProperty.call(e, '纯铜异物') || !!(c && typeof c === 'object'
+      && ['是否触发', '致死量', '剩余分钟', '是否暂停'].some(k => Object.prototype.hasOwnProperty.call(c, k)));
+    if (旧) {
+      delete e.纯铜异物;
+      delete e.铜毒;
+      if (Array.isArray(e.敌人状态?.核心)) e.敌人状态.核心 = e.敌人状态.核心.filter(x => x !== '铜毒' && x !== '铜毒致死');
+      continue;
+    }
+    if (!c || c.状态 !== '活动') continue;
+    const 类型 = String(e.敌人类型 || '');
+    if (!['秽行', '凶搏', '灾殃'].includes(类型)) { delete e.铜毒; continue; }
+    c._累计战斗分钟 = Math.max(0, Number(c._累计战斗分钟) || 0);
+    c._连续休息分钟 = Math.max(0, Number(c._连续休息分钟) || 0);
+  }
+  清理铜毒待发通知(数据);
+}
+function 结算铜毒(数据, 分钟, 起始毫秒, 时间前态 = null) {
+  维护铜毒状态(数据);
+  const 顶 = 数据?.顶层;
+  const 战斗 = 顶?.情境标志?.战斗中;
+  const 前战斗 = 时间前态?.顶层?.情境标志?.战斗中;
+  const 原战斗 = typeof 前战斗 === 'boolean' ? 前战斗 : 战斗;
+  const 线 = 顶?._派生?.时间线状态?.当前序号;
+  const 时长 = Number(分钟), 起 = Number(起始毫秒), 止 = 起 + 时长 * 60000;
+  if (typeof 战斗 !== 'boolean' || !Number.isSafeInteger(线) || 线 < 1
+    || !Number.isFinite(起) || 起始毫秒 == null || !Number.isFinite(时长) || 时长 <= 0 || !Number.isFinite(止)) return;
+  const 阈值表 = { 秽行: 20, 凶搏: 15, 灾殃: 240 };
+  for (const [id, e] of Object.entries(数据?.敌人?.感染者敌人 || {})) {
+    const c = e?.铜毒, 类型 = e?.敌人类型;
+    if (c?.状态 !== '活动' || !Object.prototype.hasOwnProperty.call(阈值表, 类型)) continue;
+    // 还原到另一条时间线时只保留状态与已存累计；旧线水位不能压住新线时间段。
+    const 同线 = c._时间线 === 线;
+    const 水位 = 同线 && Number.isFinite(c._结算止毫秒) ? c._结算止毫秒 : 起;
+    const 档 = 数据?.敌人?.灾殃与尸山血海档案?.[id];
+    const 前档 = 时间前态?.敌人?.灾殃与尸山血海档案?.[id];
+    const 前毒 = 时间前态?.敌人?.感染者敌人?.[id]?.铜毒;
+    const 本态 = 战斗 ? '战斗' : 档?.敌人类型 === '灾殃' && 档.当前状态 === '恢复中' ? '休息' : '';
+    const 前态 = !时间前态 ? 本态 : 前毒?.状态 !== '活动' ? null
+      : 原战斗 ? '战斗' : 前档?.敌人类型 === '灾殃' && 前档.当前状态 === '恢复中' ? '休息' : '';
+    const 中 = (起 + 止) / 2;
+    const 区间 = 前态 === 本态 ? [[起, 止, 本态]] : [[起, 中, 前态], [中, 止, 本态]];
+    let 已结至 = 水位;
+    for (const [段起, 段止, 状态] of 区间) {
+      const 新起 = Math.max(段起, 已结至), 新分 = Math.max(0, (段止 - 新起) / 60000);
+      if (状态 === null || 新分 <= 0) continue;
+      if (!Number.isFinite(c._周期起毫秒)) c._周期起毫秒 = 新起;
+      if (状态 === '战斗') { c._累计战斗分钟 += 新分; c._连续休息分钟 = 0; }
+      else if (状态 === '休息' && 类型 === '灾殃') {
+        c._连续休息分钟 = (同线 && 段起 <= 已结至 ? c._连续休息分钟 : 0) + 新分;
+        if (c._连续休息分钟 >= 480) { delete e.铜毒; break; }
+      } else c._连续休息分钟 = 0;
+      c._时间线 = 线;
+      c._结算止毫秒 = 已结至 = 段止;
+    }
+    if (!e.铜毒) continue;
+    if (c._累计战斗分钟 >= 阈值表[类型] && !c._提示身份) {
+      const 事实键 = JSON.stringify(['铜毒', id, 线, c._周期起毫秒]);
+      const 身份 = 记剧情通知事件(顶, '铜毒', `《注意！！！${String(e.敌人名称 || id)}的铜毒已到致死阶段。正文必须描写毒发和死亡；确认死亡后，它不能再攻击、追赶或自行恢复。请按现场可察觉的变化承接。》`, 事实键);
+      // 入仓失败不提前记已通知；持久化/模型交付由既有剧情通知通道负责。
+      if (身份) c._提示身份 = 身份;
+    }
+  }
+  清理铜毒待发通知(数据);
+}
+function 清理铜毒待发通知(数据) {
+  const 顶 = 数据?.顶层, w = 顶?._派生?.$剧情通知;
+  if (!Array.isArray(w?.事件)) return;
+  const 归属 = 剧情通知归属(顶);
+  if (!归属) return;
+  for (let i = w.事件.length - 1; i >= 0; i--) {
+    const e = w.事件[i];
+    if (e?.类型 !== '铜毒' || e.已交付 === true || e.线 !== 归属.线 || e.聊天 !== 归属.聊天 || 铜毒通知仍有效(数据, e)) continue;
+    w.事件.splice(i, 1);
+  }
+}
+if (!options || typeof options.lodash?.cloneDeep !== 'function') throw Error('LODASH_REQUIRED');
+  const nativeMath = BrowserMath, NativeDate = BrowserDate;
+  const _ = options.lodash;
+  const clone = value => _.cloneDeep(value);
+  const frozenView = clone(options.achievementView || {});
+  const entropy=options.entropyProducer;
+  const observeLocation=options.executionPermit&&coldExecutionPermits.has(options.executionPermit);
+  if(options.executionPermit&&!observeLocation)throw Error('REAL_EXECUTION_PERMIT_REQUIRED');
+  if(entropy&&!coldEntropyProducers.has(entropy))throw Error('REAL_ENTROPY_PRODUCER_REQUIRED');
+  const tape = [...(options.randomTape || [])];
+  if(entropy){options={...options,clockMs:entropy.clockMs};}
+  if(tape.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0||v>=1))throw Error('RANDOM_TAPE_INVALID');
+  if(options.clockMs!==undefined&&(!Number.isSafeInteger(options.clockMs)||options.clockMs<0))throw Error('CLOCK_INVALID');
+  let boot = true, disposed = false, randomIndex = 0, denied = null,pipelineUsed=false,primitiveUsed=false;
+  const deny = kind => { denied = kind; throw Error('CAPABILITY_DENIED:' + kind); };
+  const Math = Object.create(nativeMath);
+  Math.random = () => {
+    if (boot) return 0.123;
+    if(entropy){const value=entropy.next();if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>=1)return deny('RANDOM_PRODUCER_INVALID');tape.push(value);}
+    if (randomIndex >= tape.length) return deny('RANDOM_TAPE_MISSING');
+    return tape[randomIndex++];
+  };
+  class Date extends NativeDate { constructor(...args){super(...(args.length?args:[options.clockMs??1791000000000]));} static now() { return options.clockMs ?? 1791000000000; } }
+  const capturedContext=clone(options.context||{chat:[],chatMetadata:{},chatId:'cold-fixture'});
+  const root = {}, handlers = [], effectAttempts = [], localContext = {...capturedContext,getCurrentChatId:()=>capturedContext.chatId};
+  const globalThis = { document: { documentElement: root } };
+  const window = globalThis, self = globalThis, top = globalThis, parent = globalThis;
+  window.window = window; window.self = self; window.top = top; window.parent = parent;
+  const document = globalThis.document;
+  const diagnostics=[];
+  const console = { info(){}, warn(...args){diagnostics.push(clone(args));}, log(){}, error(...args){diagnostics.push(clone(args));} };
+  const identityProducer=options.identityProducer;
+  if(identityProducer&&!identityEntropyProducers.has(identityProducer))throw Error('PRIVATE_IDENTITY_PRODUCER_REQUIRED');
+  const identityReplay=options.identityReplay;
+  if(identityReplay!==undefined&&(identityReplay?.version!==1||!Array.isArray(identityReplay.entries)||!Number.isSafeInteger(identityReplay.used)||identityReplay.used!==identityReplay.entries.length))throw Error('IDENTITY_REPLAY_PROTOCOL_REQUIRED');
+  const identityTape=clone(identityReplay?.entries??[]);let identityIndex=0,identityPrefixWindow=false;
+  const validIdentity=e=>e&&Object.keys(e).sort().join(',')==='api,value'&&(e.api==='randomUUID'&&typeof e.value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.value)||e.api==='getRandomValues'&&Array.isArray(e.value)&&e.value.length===16&&e.value.every(x=>Number.isInteger(x)&&x>=0&&x<=255));
+  if(identityTape.some(e=>!validIdentity(e)))throw Error('IDENTITY_REPLAY_VALUE_INVALID');
+  const identityNext=api=>{try{return identityRead(api);}catch(e){denied=e.message;throw e;}};
+  const identityRead=api=>{if(boot)throw Error('IDENTITY_BOOT_FORBIDDEN');
+    if(identityIndex===identityTape.length&&identityProducer){const e=identityProducer.next(api);if(!validIdentity(e)||e.api!==api)throw Error('IDENTITY_NATIVE_VALUE_INVALID');identityTape.push(clone(e));}
+    const e=identityTape[identityIndex];if(!e)throw Error('IDENTITY_REPLAY_MISSING');if(e.api!==api)throw Error('IDENTITY_REPLAY_API_MISMATCH');identityIndex++;
+    return clone(e.value);
+  };
+  const crypto={randomUUID:()=>identityNext('randomUUID'),getRandomValues:a=>{if(Object.prototype.toString.call(a)!=='[object Uint8Array]'||a.length!==16)throw Error('IDENTITY_RANDOM_VALUES_SHAPE');a.set(identityNext('getRandomValues'));return a;}};
+  const syncIdentityRecord=()=>{if(冷记录请求)冷记录请求.identityEntropy={version:1,entries:clone(identityTape.slice(0,identityIndex)),used:identityIndex};};
+  globalThis.crypto = crypto;
+  const setTimeout = () => 0, setInterval = () => 0, clearTimeout = () => {}, clearInterval = () => {};
+  const eventOn = (event, handler) => { handlers.push({ event, handler }); return {stop(){}}; };
+  const eventMakeFirst = () => ({stop(){}}), eventMakeLast = () => ({stop(){}}), eventClearAll = () => {};
+  const $ = () => ({ on(){}, off(){} });
+  const getContext = () => localContext;
+  const initializeGlobal = (name, fn) => { globalThis[name] = fn; };
+  const waitGlobalInitialized = async () => {};
+  const Mvu = { events: {VARIABLE_UPDATE_ENDED: 'private-update'}, getMvuData: (target) => {
+    if(target?.type!=='message')return deny('MVU_READ_SCOPE_UNPROVEN');
+    const index=target.message_id==='latest'?localContext.chat.length-1:target.message_id;
+    if(!Number.isSafeInteger(index)||index<0)return null;
+    const message=localContext.chat[index],page=message?.swipe_id??0;
+    return Number.isSafeInteger(page)&&page>=0?message?.variables?.[page]??null:null;
+  }, replaceMvuData: () => deny('MVU_WRITE') };
+  globalThis.Mvu = Mvu;
+  const SillyTavern = {getContext}; globalThis.SillyTavern = SillyTavern;
+  const injectPrompts = (...args) => {if (!boot) effectAttempts.push({kind:'inject',args:clone(args)});};
+  const uninjectPrompts = (...args) => {if (!boot) effectAttempts.push({kind:'uninject',args:clone(args)});};
+  const toastr = { info: () => deny('UI'), warning: () => deny('UI'), error: () => deny('UI') };
+  const fetch = () => deny('NETWORK'), localStorage = { getItem: () => deny('STORAGE'), setItem: () => deny('STORAGE') };
+  const __exports = {};
+function 记制作停工事件(顶层, 主角, 目标, 原因, 序) {
+  const 名 = String(目标?.制作专属?.目标物品名 || 目标?.物品名 || '');
+  if (!名 || !原因) return null;
+  return 同步记剧情通知事实事件(顶层, '制作停工',
+    `《注意！！！由于${原因}，{{user}}暂时无法继续制作${名}，此前完成的部分仍保留，请描写停下手中工作的经过。》`,
+    JSON.stringify(['制作停工', String(目标?._实例ID || ''), 序]));
+}
+function 制作状态账(顶层, 目标) {
+  const 身份 = String(目标?._实例ID || '').trim();
+  if (!身份) return null; // 无可靠实例身份：不凑身份、不记账、不发停工
+  // 可靠线：必须完整时间线状态可证（缺时间线状态时 移动线号 会回落 1，不得据此伪造可靠身份）
+  const 派0 = 顶层?._派生;
+  if (!派0 || !派0.时间线状态 || typeof 派0.时间线状态 !== 'object' || Array.isArray(派0.时间线状态)) return null;
+  const 线 = 剧情通知现线(派0);
+  if (线 === null) return null;
+  const w = 剧情通知仓(顶层);
+  if (!w.制作状态 || typeof w.制作状态 !== 'object' || Array.isArray(w.制作状态)) w.制作状态 = {};
+  let 账 = w.制作状态[身份];
+  // 旧线账（线不一致/线不可证）必须重建且未武装：旧线已推进不得被当前轮误用
+  if (!账 || typeof 账 !== 'object' || Array.isArray(账) || 账.线 !== 线) {
+    账 = { 线, 已用时间: Number(目标?.制作专属?.已用时间) || 0, 已推进: false, 停工: '', 停工序号: 0 };
+    w.制作状态[身份] = 账;
+  }
+  return 账;
+}
+function data_顶层(数据) { return (数据 && 数据.顶层 && typeof 数据.顶层 === 'object') ? 数据.顶层 : {}; }
+function 清制作状态(顶层, 目标) {
+  const 身份 = String(目标?._实例ID || '').trim();
+  if (!身份) return;
+  const w = 顶层?._派生?.$剧情通知;
+  if (w && w.制作状态 && typeof w.制作状态 === 'object' && !Array.isArray(w.制作状态)) delete w.制作状态[身份];
+}
+function 清扫制作状态(顶层, 主角) {
+  const w = 顶层?._派生?.$剧情通知;
+  if (!w || !w.制作状态 || typeof w.制作状态 !== 'object' || Array.isArray(w.制作状态)) return;
+  const 派0 = 顶层?._派生;
+  const 有完整线 = !!(派0 && 派0.时间线状态 && typeof 派0.时间线状态 === 'object' && !Array.isArray(派0.时间线状态));
+  const 线 = 有完整线 ? 剧情通知现线(派0) : null;
+  const 活身份 = new Set(背包栏(主角).filter(it => it?.制作专属).map(it => String(it._实例ID || '').trim()).filter(Boolean));
+  // 物品已不在（转成品/移除）+ 旧线账（线不符/线不可证）一并清：即使当下未制作，也不让旧账永久增长
+  for (const 键 of Object.keys(w.制作状态)) {
+    const 账 = w.制作状态[键];
+    if (!活身份.has(键) || 线 === null || !账 || typeof 账 !== 'object' || 账.线 !== 线) delete w.制作状态[键];
+  }
+}
+function 记制作停工(顶层, 主角, 目标, 原因, 账) {
+  if (!账) return null;
+  if (账.停工) return null; // 已处停工态（含换原因）：不重播、不再记
+  const 序 = (Number.isSafeInteger(账.停工序号) ? 账.停工序号 : 0) + 1;
+  // 先造事件：成功才落账（失败不写成已停工，避免以后漏发）
+  const 身份 = 记制作停工事件(顶层, 主角, 目标, 原因, 序);
+  if (!身份) throw new Error('制作停工通知事件存储失败');
+  账.停工 = 原因;
+  账.停工序号 = 序;
+  return 身份;
+}
+function 记制作完成通知(顶层, 半成品ID, 新成品ID, 物品名) {
+  if (!顶层 || typeof 顶层 !== "object") return null;
+  const 名 = String(物品名 == null ? "" : 物品名).trim();
+  if (!名) return null;
+  const 派 = 顶层._派生;
+  const 半ID = String(半成品ID == null ? "" : 半成品ID).trim();
+  const 成ID = String(新成品ID == null ? "" : 新成品ID).trim();
+  if (!半ID || !成ID) return null;
+  const 回执 = 派 && 派.结果回执ID ? 派.结果回执ID["制作结果"] : null;
+  const 序号 = Number(派 && 派.日志序号);
+  if (!回执 || !Number.isSafeInteger(序号) || 序号 <= 0) return null;
+  const 正文 = "《注意！！！{{user}}已完成" + 名 + "的制作，请描写最后的加工过程与成品的实际状况。》";
+  const 事实键 = (typeof 第三批结果事实键 === "function") ? 第三批结果事实键("制作完成", [半ID, 成ID], "制作结果", 回执, 序号) : JSON.stringify(["制作完成", 半ID, 成ID, 回执, 序号]);
+  const 身份 = 同步记剧情通知事实事件(顶层, "制作完成", 正文, 事实键);
+  if (!身份) throw new Error("制作完成通知事件存储失败");
+  if (typeof 撤未交付制作停工 === "function") 撤未交付制作停工(顶层, 半ID);
+  return 身份;
+}
+function 撤未交付制作停工(顶层, 半成品实例ID) {
+  const id = String(半成品实例ID || '').trim();
+  if (!id) return 0;
+  const w = 剧情通知仓(顶层), src = 剧情通知归属(顶层), line = 剧情通知现线(顶层?._派生);
+  const chat = src?.聊天 || '';
+  if (!chat || line === null || !Array.isArray(w.事件)) return 0;
+  let removed = 0;
+  for (let i = w.事件.length - 1; i >= 0; i--) {
+    const e = w.事件[i];
+    if (!e || e.类型 !== '制作停工' || e.已交付 === true || e.聊天 !== chat || e.线 !== line) continue;
+    let outer = null, inner = null;
+    try { outer = JSON.parse(String(e.事实键 || '')); inner = Array.isArray(outer) ? JSON.parse(String(outer[0] || '')) : null; } catch { continue; }
+    if (!Array.isArray(inner) || inner[0] !== '制作停工' || String(inner[1] || '') !== id) continue;
+    w.事件.splice(i, 1);  removed++;
+  }
+  return removed;
+}
+function 剧情通知现线(派){return 决战重围现线(派);}
+function 用药病名可读(病名) {
+  const s = String(病名 == null ? '' : 病名).trim();
+  return !!s && !/(未知|不明|待确认|未命名|不确定|疑似)/.test(s);
+}
+function 用药部位命中(目标, 疾病部位) {
+  const a = String(目标 == null ? '' : 目标).trim();
+  const b = String(疾病部位 == null ? '' : 疾病部位).trim();
+  if (!a || !b) return false;
+  if (a === '任意') return true;
+  if (a === '全身' || b === '全身') return true;
+  if (a === '各肢体') return new Set(['左上臂', '右上臂', '左下臂', '右下臂', '左大腿', '右大腿', '左小腿', '右小腿']).has(b);
+  return a === b;
+}
+function 用药适用命中(疾病名, 适用) {
+  const d = String(疾病名 == null ? '' : 疾病名).trim();
+  return !!d && Array.isArray(适用) && 适用.some(k => {
+    const s = String(k == null ? '' : k).trim();
+    return !!s && (d.includes(s) || s.includes(d));
+  });
+}
+function 选择用药未治病症(归属, 请求部位, 药部位, 药适用) {
+  const 疾病 = 目标疾病集(归属);
+  const 部位 = 请求部位 || 药部位 || '';
+  if (!部位) return null;
+  const 候选 = Object.values(疾病 || {}).filter(d => {
+    if (!d || !['未治愈', '抑制中'].includes(d.状态) || !用药病名可读(d.疾病名)) return false;
+    if (!用药部位命中(部位, d.部位)) return false;
+    return !用药适用命中(d.疾病名, 药适用);
+  });
+  return 候选.length === 1 ? 候选[0] : null;
+}
+function 第三批结果事实键(类型, 事实身份, 结果键, 回执ID, 日志序号 = 0) {
+  const t = String(类型 || '').trim(), r = String(结果键 || '').trim(), id = String(回执ID || '').trim();
+  const n = Number(日志序号);
+  if (!t || !r || !id || !Number.isSafeInteger(n) || n < 0) return '';
+  const f = Array.isArray(事实身份) ? 事实身份.map(x => String(x == null ? '' : x)) : String(事实身份 || '');
+  if (Array.isArray(f) && f.some(x => !x)) return '';
+  if (!Array.isArray(f) && !f) return '';
+  return JSON.stringify([t, f, r, id, n]);
+}
+function 记用药未治通知(顶层, 药名, 病名, 药实例ID) {
+  const 派 = 顶层?._派生 || (顶层._派生 = {}), 线 = 剧情通知现线(顶层?._派生);
+  const 回执 = 派.结果回执ID?.使用结果, 序号 = Number(派.日志序号);
+  const 药 = String(药名 || '').trim(), 病 = String(病名 || '').trim(), 实例 = String(药实例ID || '').trim();
+  if (!药 || !病 || !实例 || 线 === null || !Number.isSafeInteger(序号) || 序号 < 1) return null;
+  const 事实键 = 第三批结果事实键('用药未治', [实例, '主角', String(线), 病], '使用结果', 回执, 序号);
+  if (!事实键) return null;
+  const 正文 = `《注意！！！{{user}}已使用${药}，这次用药未对原有的${病}起到治疗作用，请结合当前症状描写用药后的身体状况。》`;
+  return 记剧情通知事件(顶层, '用药未治', 正文, 事实键);
+}
+function 决战重围现线(派) {
+  const n = 派?.时间线状态?.当前序号;
+  return Number.isSafeInteger(n) && n >= 1 ? n : null;
+}
+function 记决战重围事件(顶层, 地点) {
+  const w = 剧情通知仓(顶层);
+  if (!w.决战重围 || typeof w.决战重围 !== 'object' || Array.isArray(w.决战重围)) w.决战重围 = { 认领: '', 周期: '' };
+  const 线 = 决战重围现线(顶层?._派生);
+  const 基准 = 决战重围周期基准(顶层);
+  if (线 === null || !决战重围到点(顶层)) return null;
+  const 周期 = JSON.stringify([线, 基准]);
+  if (w.决战重围.周期 === 周期 && w.决战重围.认领) return w.决战重围.认领; // 同周期已生产/已消费：不重复
+  const 处 = String(地点 || 顶层?.地点 || '');
+  if (!处) return null; // 地点不可证：不编事件（保持待触发）
+  const 身份 = 记剧情通知事件(顶层, '决战重围',
+    `《注意！！！玛丽·安安排的烬骨、歌者和王骸已在${处}将{{user}}包围，常规退路已经封死。正文必须先写重围形成和{{user}}眼下能察觉的处境，然后停在人物仍需决定如何应对的地方。突围、逃脱和后续行动须等到实际发生再写。》`,
+    JSON.stringify(['决战重围', 周期]));
+  if (身份) w.决战重围 = { 认领: String(身份), 周期 };
+  return 身份;
+}
+function 记口罩耗尽事实(顶层, 数据, 主角, 物品) {
+  // 会累积＝按 算暴露等级最终 与 环序/级序 同源判断（与 暴露结算 同一口径）：仅当
+  //   暴露等级 < 环境要求 才累积；耗尽后降为中暴露，环境同级/更低则不累积；能力豁免计入。
+  //   环境枚举外/不可证不猜；已感染由既有感染事件/现况承接。
+  const 环序 = { 清朗: 0, 灰霾: 1, 暗雾: 2, 瘴流: 3 };
+  const 级序 = { 高暴露: 0, 中暴露: 1, 低暴露: 2, 无暴露: 3 };
+  const 环境 = String(顶层?.环境感染度 || '');
+  const 已感染 = 主角?.感染倒计时?.是否感染 === true;
+  let 会累积 = false;
+  try {
+    if (Object.prototype.hasOwnProperty.call(环序, 环境)) {
+      const 等级 = (typeof 算暴露等级最终 === 'function') ? 算暴露等级最终(顶层, 主角?.装备) : '无暴露';
+      if (Object.prototype.hasOwnProperty.call(级序, 等级)) 会累积 = 级序[等级] < 环序[环境];
+    }
+  } catch (e) { 会累积 = false; }
+  // 已感染由既有感染事件/现况承接，不再声称「开始累积」→ 恒用通用版
+  const 正文 = (会累积 && !已感染)
+    ? '注意：{{user}}呼吸时感到口罩内的空气变得沉重、夹有异味，请结合当前身体状况描写轻咳、喉咙不适等可察觉的反应。'
+    : '注意：{{user}}呼吸时感到口罩内的空气变得沉重、夹有异味，请描写这些能察觉的变化。';
+  // 生产键＝物品稳定身份（稳定，不含时刻）：同一物品只有在真实跨零时才推进序号；
+  // 无可靠身份退回「无身份」桶（仍由序号去重，不按物品名凑身份）。
+  const 身份 = String(物品?._实例ID || '').trim();
+  const 键 = JSON.stringify(['口罩耗尽', 身份 || '无身份']);
+  return 同步记剧情通知事实事件(顶层, '口罩耗尽', 正文, 键);
+}
+function 空气感染通知归属(数据, 角色) {
+  if (!角色) return { 生产键: JSON.stringify(['空气感染', '主角']), 名称: '{{user}}' };
+  const 命中 = Object.entries(数据?.角色?.重要角色 || {}).filter(([, 对象]) => 对象 === 角色);
+  if (命中.length !== 1) throw new Error('空气感染角色来源不可唯一定位');
+  const 键 = 命中[0][0];
+  const 卡们 = Array.isArray(数据?.角色?.登场人物卡片) ? 数据.角色.登场人物卡片 : [];
+  const 卡 = 卡们.filter(x => x && x.NPC识别名 === 键);
+  let 卡身份 = '';
+  if (!Object.prototype.hasOwnProperty.call(数据?.角色?.路人角色 || {}, 键) && 卡.length === 1) {
+    const 身 = String(卡[0]._身份 || '').trim();
+    if (/^[CB](?:[0-9]+|X)H(?:[0-9a-z]{1,8}|X)F(?:[0-9]+|X)P(?:[0-9]+|X)N[0-9]{1,4}$/.test(身) && !/^[CB]XH/.test(身) && 卡们.filter(x => x && x._身份 === 身).length === 1) 卡身份 = 身;
+  }
+  return { 生产键: JSON.stringify(['空气感染', '角色', '重要角色', 键, 卡身份]), 名称: String(角色.角色名 || 角色.姓名 || 角色.名称 || 键) };
+}
+function 空气暴露感染(数据, 角色 = null, 感染时刻 = 数据?.顶层?.时间) {
+  const 顶层 = 数据?.顶层;
+  const 持有者 = 角色 || 数据?.主角;
+  const 感染 = 角色 ? 持有者?.角色感染倒计时 : 持有者?.感染倒计时;
+  const 暴露度 = 角色 ? 持有者?.角色暴露度 : 持有者?.暴露度;
+  const 生命状态 = 角色 ? 持有者?.角色生命状态 : 持有者?.生命状态;
+  if (!顶层 || !持有者 || !感染 || 生命状态 !== '存活' || 感染.是否感染 === true) return false;
+  if (!感染度门槛({ 当前难度: 顶层.当前难度, 时间: 感染时刻 }) || (Number(暴露度?.累计暴露时长) || 0) < 60) return false;
+  感染.是否感染 = true;
+  感染.感染时间 = String(感染时刻 || '');
+  感染.感染来源 = '空气暴露';
+  感染.受伤部位 = null;
+  感染.健康已扣除 = 0;
+  感染.治愈窗口剩余 = 20;
+  感染.是否可救治 = true;
+  if (!角色) 顶层._感染已初始化 = true;
+  const 归属 = 空气感染通知归属(数据, 角色);
+  const 通知身份 = 同步记剧情通知事实事件(顶层, '灰缕症感染', `《注意！！！${归属.名称}已经因暴露感染灰缕症。正文必须让这次变化有所体现，请描写当时能察觉的身体反应，以及它对眼前行动的影响。人物只按自己看见或感到的情况作判断。》`, 归属.生产键);
+  if (!通知身份) throw new Error('空气感染通知事件存储失败');
+  return true;
+}
+function 发食物新病通知(顶层, 数据, 新病, 同伴名 = null) {
+  if (!新病 || !新病.疾病ID) return null;
+  const 归属 = 空气感染通知归属(数据, 同伴名 ? 数据.角色?.重要角色?.[同伴名] : null);
+  const 身份 = 同步记剧情通知事实事件(顶层, '食物新病',
+    `《注意！！！${同伴名 ? 剧情字段文本(同伴名) : '{{user}}'}此前的饮食引发了${新病.病名}，请结合当前身体状况描写发作时的表现。》`,
+    JSON.stringify(['食物新病', 归属.生产键, 新病.疾病ID]));
+  if (!身份) throw new Error('食物新病通知事件存储失败');
+  return 身份;
+}
+
+  let notificationBinding=null,notificationSource=null;
+  const recordedNotificationSource=options.notificationReplay;
+  const sourceShape=s=>s&&Object.keys(s).sort().join(',')==='chatId,index,line,revision,swipeId,uid,version'&&s.version===1&&typeof s.chatId==='string'&&s.chatId&&typeof s.uid==='string'&&s.uid&&typeof s.revision==='string'&&s.revision&&Number.isSafeInteger(s.index)&&s.index>=0&&Number.isSafeInteger(s.swipeId)&&s.swipeId>=0&&Number.isSafeInteger(s.line)&&s.line>0;
+  if(recordedNotificationSource!==undefined&&!sourceShape(recordedNotificationSource))throw Error('NOTIFICATION_REPLAY_SOURCE_INVALID');
+  function 剧情通知归属(顶层) {
+    const b=notificationBinding, owner=options.notificationOwner;
+    if(recordedNotificationSource!==undefined){
+      if(!notificationSource||顶层?._派生?.时间线状态?.当前序号!==notificationSource.line)throw Error('NOTIFICATION_REPLAY_TIMELINE_CHANGED');
+      return {聊天:notificationSource.chatId,线:notificationSource.line,楼:notificationSource.index,页:notificationSource.swipeId};
+    }
+    if(!b||!isNotificationLedgerOwner(owner)||!owner.alive()||!owner.checkSourceLease(b.lease))return null;
+    const p=顶层?._派生?.时间线状态?.当前序号;
+    if(!Number.isSafeInteger(p)||p!==b.line)throw Error('NOTIFICATION_TIMELINE_CHANGED');
+    return {聊天:b.lease.chatId,线:p,楼:b.lease.index,页:b.lease.swipeId??0};
+  }
+  function 新剧情通知(顶层,类型,正文,事实键) {
+    const a=剧情通知归属(顶层),w=剧情通知仓(顶层);
+    if(!a||!String(正文||'').trim()||!String(事实键||'')||!Number.isSafeInteger(w.序号)||w.序号<0||!Number.isSafeInteger(w.序号+1))return null;
+    return {身份:JSON.stringify([a.聊天,a.线,a.楼,a.页,w.序号+1]),类型:String(类型),正文:String(正文).trim(),聊天:a.聊天,线:a.线,源楼:a.楼,源页:a.页,事实键:String(事实键),来源已证:true,已交付:false};
+  }
+  function 记剧情通知事件(顶层,类型,正文,事实键) {
+    const a=剧情通知归属(顶层);if(!a)return null;
+    const w=剧情通知仓(顶层),old=w.事件.find(x=>x&&x.类型===类型&&x.事实键===String(事实键)&&x.聊天===a.聊天&&x.线===a.线&&x.源楼===a.楼&&x.源页===a.页);
+    if(old)return old.身份;const e=新剧情通知(顶层,类型,正文,事实键);if(!e)return null;w.序号+=1;w.事件.push(e);return e.身份;
+  }
+  function 剧情通知仓(顶层) {
+  const p = 顶层._派生 || (顶层._派生 = {});
+  if (!p.$剧情通知 || typeof p.$剧情通知 !== 'object' || Array.isArray(p.$剧情通知)) p.$剧情通知 = { 序号: 0, 生产序号: {}, 事件: [], 行军: null };
+  const w = p.$剧情通知;
+  if (!Array.isArray(w.事件)) w.事件 = [];
+  w.事件 = w.事件.filter(e => !e || e.类型 !== '封锁停程' || e.已交付 === true);
+  if (!w.生产序号 || typeof w.生产序号 !== 'object' || Array.isArray(w.生产序号)) w.生产序号 = {};
+  return w;
+}
+  function 同步记剧情通知事实事件(顶层, 类型, 正文, 生产键, 明归 = null) {
+  const w = 剧情通知仓(顶层), key = String(生产键 || '');
+  const n = Object.prototype.hasOwnProperty.call(w.生产序号, key) ? w.生产序号[key] : w.序号;
+  if (!key || !Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(n + 1)) return null;
+  const id = 记剧情通知事件(顶层, 类型, 正文, JSON.stringify([key, n + 1]), 明归);
+  if (id) w.生产序号[key] = n + 1;
+  return id;
+}
+
+  // ============================================================
+// 冷代码结算（全量版）
+// 覆盖全部机械计算：时间批量结算、派生计算、跳跃/回归/生理周期/暴露等
+// 挂载：Mvu.events.VARIABLE_UPDATE_ENDED（每次 MVU 变量更新后结算）
+// 冷代码写入的 _ 前缀字段：
+// 顶层._上次结算时间 / 顶层._派生 / 顶层._死亡已处理 / 顶层._感染已初始化
+// 疾病._恶化累加
+// 输入侧由叙事维护（时间/气温/附加环境/装备/行动标签/难度/环境感染度等）
+// 所有机械结算与派生值由本脚本计算，叙事不维护。
+// ============================================================
+
+// ============================================================
+// 热重载安全：同一页面内本脚本被替换/重复导入（含双份脚本树）时，旧实例退场，不留双份监听与残留
+//   · 代次登记挂在父页 <html> 上（不写 window.top 直属性，免被框架卸载时的还原动作清掉）
+//   · 新实例装载先调旧实例 退场()；脚本退场() 内 eventClearAll() 摘掉本 iframe 的全部事件监听
+//   · 长生命周期回调开头判 脚本在任()：旧实例即便仍被事件触发也直接返回
+// ============================================================
+// Inserted into the isolated cold candidate; no business formula is replaced.
+let 冷记录请求 = null;
+let 签名食水扣量 = [];
+let 冷记录段 = null;
+let 冷绑定请求 = null;
+let 冷取样驱动 = null; // Only installed in a private isolated factory; normal entry remains unchanged.
+let 冷取样目标 = null;
+let 冷跳跃在途 = false;
+let 冷跳跃段驱动 = null;
+let 冷跳跃目标 = null, 冷跳跃变量 = null;
+function 冷代码绑定取样请求(验证结果, 在任) {
+  if (!脚本在任() || typeof 在任 !== 'function' || !在任() || !验证结果?.ok || !验证结果.plan?.base) return {ok:false,code:'REQUEST_BINDING_REJECTED'};
+  冷绑定请求 = {plan:_.cloneDeep(验证结果.plan),在任};
+  return {ok:true};
+}
+function 冷记录开始(数据) {
+  冷记录请求 = { version: COLD_RECORD_PROTOCOL, notificationSource:clone(notificationSource), identityEntropy:{version:1,entries:[],used:0}, clockMs:Date.now(), entryTime: 数据.顶层?.时间, cursor: 数据.顶层?.时间, segments: [], random: [], acceptedEventCursor:_.cloneDeep(冷取样目标?.entryEventCursor ?? []), completed:false,
+    jumpConsumed: 数据.顶层?.跳跃时间?.跳跃状态 === '请求中' ? {version:1,request:_.cloneDeep(数据.顶层.跳跃时间),actions:[],feeds:[]} : null,
+    binding:冷绑定请求?.在任() ? _.cloneDeep(冷绑定请求.plan) : null };
+}
+function 冷记录随机() {
+  const value = Math.random();
+  if (冷记录请求) 冷记录请求.random.push(value);
+  if (冷记录段) 冷记录段.random.push(value);
+  return value;
+}
+function 取共享接口(名) {
+  const fn = 冷原取共享接口(名);
+  if (!冷记录段 || typeof fn !== 'function') return fn;
+  if (!['成就聚合', '应用成就加成', '结算手机'].includes(名)) return fn;
+  return function (...args) {
+    const out = fn.apply(this, args);
+    if (名 === '结算手机') 冷记录段.phoneCalls++;
+    else 冷记录段.reads.push({ name: 名, args: _.cloneDeep(args), value: _.cloneDeep(out) });
+    return out;
+  };
+}
+function 结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = null, 本段起时 = null, 选项 = null, 准备 = null) {
+  if (!冷记录请求 || 冷记录段) {
+    准备?.();
+    return 冷原结算(数据, 分钟, 是否睡眠, 跳跃中, 事件, 本段起时, 选项);
+  }
+  const start = 本段起时 ?? ((跳跃中 || 冷跳跃在途) ? 冷记录请求.cursor : 格式化(new Date(数据.顶层.时间).getTime() - 分钟 * 60000));
+  const segment = { start, end: addMin(new Date(start).getTime(), 分钟), minutes: 分钟,
+    sleep: 是否睡眠, jump: 跳跃中, before: _.cloneDeep(数据), randomOffset:冷记录请求.random.length,
+    random: [], reads: [], phoneCalls: 0 };
+  冷记录段 = segment;
+  const 完成=result=>{
+    segment.after = _.cloneDeep(数据);
+    冷记录请求.segments.push(segment);
+    冷记录请求.cursor = segment.executedEnd;
+    if(segment.partial)throw {coldPrefixPause:true,state:_.cloneDeep(数据),time:冷取样目标.time,
+      natural:{start,end:segment.end,minutes:分钟,sleep:是否睡眠,jump:跳跃中,prefixMinutes:segment.executedMinutes,before:segment.before}};
+    return result;
+  };
+  const 失败=error=>{
+    if(error?.coldDeath){
+      segment.after=_.cloneDeep(error.coldDeath.state);segment.stoppedByDeath=true;segment.executedEnd=error.coldDeath.time;
+      segment.executedMinutes=Math.max(0,minutesBetween(error.coldDeath.time,start));
+      if(!冷记录请求.segments.includes(segment))冷记录请求.segments.push(segment);
+      冷记录请求.cursor=error.coldDeath.time;
+    }
+    throw error;
+  };
+  let 异步=false;
+  try {
+    const 截点 = 冷取样目标 && 冷跳跃在途 && 冷取样目标.time < 冷取样目标.endTime &&
+      冷取样目标.time >= start && 冷取样目标.time < segment.end;
+    const 实分 = 截点 ? Math.max(0,minutesBetween(冷取样目标.time,start)) : 分钟;
+    segment.executedMinutes=实分;segment.partial=!!截点;segment.executedEnd=截点?冷取样目标.time:segment.end;
+    if (准备 && 实分 > 0) {
+      准备();
+      segment.before = _.cloneDeep(数据);
+    }
+    const result = 冷跳跃在途 && 冷跳跃段驱动
+      ? 冷跳跃段驱动(数据,实分,是否睡眠,跳跃中,事件,start,segment.executedEnd,选项)
+      : 冷原结算(数据, 实分, 是否睡眠, 跳跃中, 事件, start, 选项);
+    if(result&&typeof result.then==='function'){
+      异步=true;return result.then(完成).catch(失败).finally(()=>{冷记录段=null;});
+    }
+    return 完成(result);
+  } catch(error) {
+    return 失败(error);
+  } finally { if(!异步)冷记录段 = null; }
+}
+async function 跳跃结算(数据, ...参数) {
+  const 原在途=冷跳跃在途,原目标=冷跳跃目标,原变量=冷跳跃变量;冷跳跃在途=true;
+  冷跳跃目标=参数[0];冷跳跃变量=参数[1];
+  try{return await 冷原跳跃结算(数据,...参数);}
+  catch(error){
+    if(!冷取样目标||!error?.coldPrefixPause)throw error;
+    error.state.顶层.时间=error.time;error.state.顶层._上次结算时间=error.time;
+    就地同步(数据,error.state);冷取样目标.natural=error.natural;
+    return {成功:true,仅私有前缀:true}; // No archive/commit receipt; mechanical pause only.
+  }finally{冷跳跃在途=原在途;冷跳跃目标=原目标;冷跳跃变量=原变量;}
+}
+
+// Candidate-only observation; original handlers retain their formulas/order.
+const 冷一次性请求键 = ['创伤救治请求', '营养补记申报','操作序列','生火请求','装备请求','饮食请求','洗澡请求','设备开关请求','使用请求','制作请求','制作标记请求','充电请求','丢弃请求','拆分请求','储藏点请求','赠予请求'];
+const 冷空请求 = v => v == null || v === '' || Array.isArray(v) && v.length === 0;
+const 睡眠资源倍率 = 0.6;
+function 同行实际睡眠分钟(数据, 名称, 分钟, 可随行休息, 计划, 段起) {
+  // 在结算副本中扣剩余时长。途中存档可以继续读取本段起点余额，结算完成即清除。
+  const 余量 = 数据.顶层?._派生?.同行睡眠分钟;
+  if (!余量 || !Object.hasOwn(余量, 名称)) return 可随行休息 ? 分钟 : 0;
+  const 剩余 = Number(余量[名称]);
+  if (!Number.isFinite(剩余) || 剩余 <= 0) return 0;
+  // 跨多夜的实睡合计分摊到各夜。不能在第一天一次加完，余下几天全按值守扣减。
+  let 实睡 = Math.min(分钟, 剩余);
+  if (计划?.length && 段起) {
+    const 当前 = 时间基准ms(段起);
+    const 待睡 = 计划.reduce((和, 段) => 和 + Math.max(0, 段.结束 - Math.max(段.开始, 当前)), 0) / 60000;
+    if (待睡 > 0) 实睡 = 可随行休息 ? Math.min(实睡, 剩余 * 分钟 / 待睡)
+      : Math.min(分钟, Math.max(0, 剩余 - 待睡));
+  }
+  余量[名称] = Math.max(0, 剩余 - 实睡);
+  return 实睡;
+}
+
+const 决战灾殃 = ['烬骨', '歌者', '王骸'];
+function 结算灾殃消灭(数据, 旧数据) {
+  const 顶 = 数据.顶层;
+  const 旧阶段 = 旧数据?.顶层?.童话事件?.阶段;
+  const 阶段 = 顶?.童话事件;
+  if (!阶段 || (旧阶段 !== '决战' && 阶段.阶段 !== '决战')) return;
+  const 敌表 = 数据.敌人?.感染者敌人;
+  if (!数据.敌人) return;
+  const 档案 = 数据.敌人.灾殃与尸山血海档案 ||= {};
+  const 归名 = 名 => 决战灾殃.find(真名 => String(名 ?? '').includes(真名));
+  const 终局 = new Set();
+  for (const [id, 档] of Object.entries(旧数据?.敌人?.灾殃与尸山血海档案 ?? {})) {
+    if (档?.当前状态 === '已消灭' && 归名(档.敌人名称 ?? id)) 档案[id] = { ...档 };
+  }
+  for (const [id, 档] of Object.entries(档案)) {
+    if (档?.当前状态 !== '已消灭' || 档.敌人类型 !== '灾殃') continue;
+    const 名 = 归名(档.敌人名称 ?? id);
+    if (名) 终局.add(名);
+  }
+  for (const [id, 敌] of Object.entries(敌表 ?? {})) {
+    if (敌?.敌人类型 !== '灾殃') continue;
+    const 名 = 归名(敌.敌人名称);
+    if (!名) continue;
+    if (敌.敌人状态?.整体状态 === '已消灭' && !终局.has(名)) {
+      档案[id] = { ...档案[id], 敌人类型: '灾殃', 敌人名称: 名, 当前状态: '已消灭',
+        最后已知地点: 顶.地点, 最后遭遇时间: 顶.时间 };
+      终局.add(名);
+    }
+  }
+  for (const [id, 敌] of Object.entries(敌表 ?? {})) {
+    if (敌?.敌人类型 === '灾殃' && 终局.has(归名(敌.敌人名称))) delete 敌表[id];
+  }
+  if (决战灾殃.every(名 => 终局.has(名))) 阶段.阶段 = '结束';
+  else if (旧阶段 === '决战' && 阶段.阶段 === '结束') 阶段.阶段 = '决战';
+}
+
+function 处理即时请求(数据, ...参数) {
+  const journal=冷记录请求?.jumpConsumed;
+  if(!journal)return 冷原处理即时请求(数据,...参数);
+  const before=冷一次性请求键.filter(k=>!冷空请求(数据.顶层?._派生?.[k])).map(k=>({path:['顶层','_派生',k],before:_.cloneDeep(数据.顶层._派生[k])}));
+  const time=数据.顶层.时间,inputCursor=_.cloneDeep(冷记录请求.acceptedEventCursor);
+  const out=冷原处理即时请求(数据,...参数);
+  for(const action of before)journal.actions.push({...action,time,inputCursor,cleared:冷空请求(_.get(数据,action.path))});
+  return out;
+}
+async function 路径移动结算(数据, ...参数) {
+  const journal=冷记录请求?.jumpConsumed,request=数据.顶层?._派生?.移动请求;
+  if(!journal||冷空请求(request))return await 冷原路径移动结算(数据,...参数);
+  const before=_.cloneDeep(request),time=数据.顶层.时间,inputCursor=_.cloneDeep(冷记录请求.acceptedEventCursor);
+  const out=await 冷原路径移动结算(数据,...参数);
+  journal.actions.push({path:['顶层','_派生','移动请求'],before,time,inputCursor,cleared:冷空请求(数据.顶层._派生.移动请求)});
+  return out;
+}
+
+function 冷记录完成(数据) {
+  if(冷记录请求){冷记录请求.completed=true;冷记录请求.endpoint=_.cloneDeep(数据);}
+}
+function 冷代码自然段记录() {
+  if (!脚本在任()) return { ok: false, code: 'STALE_REQUEST' };
+  if (冷绑定请求 && !冷绑定请求.在任()) return { ok:false, code:'STALE_REQUEST' };
+  return { ok: true, record: _.cloneDeep(冷记录请求) };
+}
+
+const 热重载键名 = '冷代码';
+const 热重载书 = (function () {
+  const 取书 = function (宿主) { try { return 宿主.__DSH热重载 || (宿主.__DSH热重载 = {}); } catch (e) { return null; } };
+  try { const 书 = 取书(window.top.document.documentElement); if (书) return 书; } catch (e) { /* 无父页 */ }
+  // 不把 window.top 当权威宿主：框架的清理保护器会在本 iframe 卸载时还原它记录过的父页属性，
+  // 用它会出现「注册表被清空 → 所有实例都判在任」；父页 <html> 上的 expando 不受该还原影响。
+  try { const 书 = 取书(globalThis); if (书) return 书; } catch (e) { /* 忽略 */ }
+  return 取书(globalThis) || {};
+})();
+const 热重载旧 = 热重载书[热重载键名] || null;
+// 代次必须单调唯一（挂在注册表上的自增计数）：条目可能被接管者卸载删除，按「条目代次 + 1」会与复活实例撞号
+const 本脚本代次 = (function () {
+  try {
+    const 键 = '__代次_' + 热重载键名;
+    const n = (Number(热重载书[键]) || 0) + 1;
+    热重载书[键] = n;
+    return n;
+  } catch (e) { return 1; }
+})();
+// 每次装载的唯一身份：在任判定只认令牌 —— 不认代次，也不认 DOM 存在性
+                                                                 
+const 本实例令牌 = (function () { try { return Date.now().toString(36) + '-' + 冷记录随机().toString(36).slice(2, 10); } catch (e) { return 'tok-' + 冷记录随机().toString(36).slice(2, 10); } })();
+const 退场栈 = [];
+let 本脚本已销毁 = false;
+function 登记退场(函数) { try { if (typeof 函数 === 'function') 退场栈.push(函数); } catch (e) { /* 忽略 */ } }
+// 候选表（父页 <html> expando，同一脚本的历次装载共用）：每条记录自己的令牌与「已销毁」标记。
+                                                                            
+function 候选表() { try { const 书 = 热重载书; let 表 = 书[热重载键名 + '__候选']; if (!Array.isArray(表)) 表 = 书[热重载键名 + '__候选'] = []; return 表; } catch (e) { return []; } }
+// 在任判定（fail-closed）：自己是候选表里最后一个「未销毁」的候选才算在任；查不到自己 → 不在任。
+// 已销毁的实例永不复位（其 pagehide 之后恒为 false，迟到心跳/异步续体同样拿不到资格）。
+function 脚本在任() {
+  if (本脚本已销毁) return false;
+  try {
+    const 表 = 候选表();
+    for (let i = 表.length - 1; i >= 0; i--) {
+      const 条 = 表[i];
+      if (!条 || 条.已销毁) continue;
+      return 条.令牌 === 本实例令牌;
+    }
+  } catch (e) { return false; }
+  return false;
+}
+// 让位：由新实例装载时调用 —— 只清自己的产物，保留事件监听（本实例若仍存活，新实例日后被移除时可自动复位）
+function 脚本退场() {
+  for (let i = 退场栈.length - 1; i >= 0; i--) { try { 退场栈[i](); } catch (e) { /* 忽略 */ } }
+  退场栈.length = 0;
+}
+// 销毁：绑定自身的 pagehide/unload —— 不可逆退出（标已销毁 + 清产物 + 摘掉本 iframe 的监听）
+function 脚本销毁() {
+  if (本脚本已销毁) return;
+  本脚本已销毁 = true;
+  for (let i = 退场栈.length - 1; i >= 0; i--) { try { 退场栈[i](); } catch (e) { /* 忽略 */ } }
+  退场栈.length = 0;
+  try { const 表 = 候选表(); for (const 条 of 表) if (条 && 条.令牌 === 本实例令牌) 条.已销毁 = true; } catch (e) { /* 忽略 */ }
+  try { if (typeof eventClearAll === 'function') eventClearAll(); } catch (e) { /* 忽略 */ }
+}
+try { 候选表().push({ 令牌: 本实例令牌, 代: 本脚本代次, 时间: Date.now(), 已销毁: false }); } catch (e) { /* 忽略 */ }
+热重载书[热重载键名] = { 代: 本脚本代次, 令牌: 本实例令牌, 退场: 脚本退场 };
+// 让位顺序：先登记自己 → 再叫旧实例让位（旧实例只清产物、保留监听，其自身 pagehide 到来时才标记已销毁）
+try { if (热重载旧 && typeof 热重载旧.退场 === 'function') 热重载旧.退场(); } catch (e) { /* 忽略 */ }
+try { if (typeof $ === 'function') { $(window).on('un' + 'load', 脚本销毁); $(window).on('page' + 'hide', 脚本销毁); } } catch (e) { /* 忽略 */ }
+
+// --- 工具 ---
+const clamp = (v, min, max) => Math.max(min, Math.min(max, Number(v) || 0));
+const minutesBetween = (t1, t2) => (t1 && t2 ? (new Date(t1) - new Date(t2)) / 60000 : 0);
+const hasTag = (tags, t) => Array.isArray(tags) && tags.includes(t);
+// 类型白名单清洗（事件桥可绕过 schema 直写原始类型，字段被写成字符串/标量时统一归一为容器默认，防数组方法 TypeError 中断整轮结算）
+const asArr = v => Array.isArray(v) ? v : [];
+const asObj = v => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+const 有效时间 = t => { if (t == null) return ''; const ms = new Date(t).getTime(); return Number.isFinite(ms) ? t : ''; };
+// 堆叠件同定义判定：基=名/类型/状态/质量；特=各专属的身份字段。
+const 物品基S = it => it && it.物品名 ? JSON.stringify({ n: it.物品名, t: it.物品类型, s: it.物品状态, q: it.物品质量 }) : '';
+const 物品同定义S = it => {
+  try {
+    if (!it || !it.物品名) return '';
+    const 排 = v => Array.isArray(v) ? v.map(排) : (v && typeof v === 'object' ? Object.keys(v).sort().reduce((c, k) => (c[k] = 排(v[k]), c), {}) : v);
+    // 数量与容器标记不参与身份；物品描述按规则枚举的合并键（名/类型/成色/质量/关键专属）同样不参与。
+    const c = {};
+    for (const k of Object.keys(it)) { if (k === '物品数量' || k === '是否装备' || k === '装备槽位' || k === '物品描述' || k === '_实例ID' || k === '_独立堆叠') continue; c[k] = it[k]; }
+    return JSON.stringify(排(c));
+  } catch (e) { return ''; }
+};
+const _剔 = (o, ks) => { const r = {}; for (const [k, v] of Object.entries(o || {})) if (!ks.includes(k)) r[k] = v; return r; };
+const 物品特S = it => {
+  try {
+    const 组 = [];
+    const 加 = (k, o) => { if (o) 组.push(k + ':' + JSON.stringify(_剔(o, ['当前电量', '剩余电量', '口罩可用剩余时长', '是否开启', '已用时间', '使用次数', '物品数量', '是否在制作', '剩余分钟', '持续时间', '数量']))); };
+    加('食物', it.食物专属); 加('药物', it.药物专属); 加('电器', it.电器专属); 加('电池', it.电池专属); 加('充电宝', it.充电宝专属); 加('口罩', it.口罩专属); 加('子弹', it.子弹专属); 加('燃料', it.燃料专属); 加('生火物', it.生火物专属); 加('遮蔽', it.遮蔽专属); 加('制作', it.制作专属); 加('状态效果', it.状态效果专属); 加('服装', it.服装专属); 加('枪械', it.枪械武器专属); 加('纯铜', it.纯铜专属);
+    return 组.sort().join('|');
+  } catch (e) { return ''; }
+};
+function 背包零数量清理(主角) {
+  const 栏 = 主角?.背包?.物品栏;
+  if (!Array.isArray(栏)) return;
+  for (let i = 栏.length - 1; i >= 0; i--) {
+    const it = 栏[i];
+    if (!it || !it.物品名 || (it.物品数量 != null && Number(it.物品数量) <= 0)) 栏.splice(i, 1);
+  }
+}
+function 背包去重整理(主角, 数据 = null, 合并堆叠 = true) {
+  const 栏 = 主角?.背包?.物品栏;
+  if (!Array.isArray(栏)) return;
+  const 新栏 = [];
+  for (const it of 栏) {
+    if (!it || !it.物品名) continue; // 空名占位物（schema prefault/解析残缺）直接丢弃
+    if (it.物品数量 != null && Number(it.物品数量) <= 0) continue;
+    // 字段完全相同的非堆叠物品也可能是两件真实物品，不能按内容去重。
+    if (it.是否堆叠 !== true) {
+      // 解析助手可能把「获得两件」写成单条数量 2；下游按记录计负重与装备，先展开成实体。
+      const 件数 = Math.min(9999, Math.max(1, Math.floor(Number(it.物品数量) || 1)));
+      it.物品数量 = 1;
+      新栏.push(it);
+      // 展开＝复制出真正的新件：副件铸新身份（随机源不可用时不造号，退化为无ID件）；源件保留自己的身份
+      const 占集 = (件数 > 1) ? 已占身份集(数据 || { 主角: 主角 }) : null;
+      for (let i = 1; i < 件数; i++) {
+        const 副 = _.cloneDeep(it);
+        副._实例ID = '';
+        if (占集) { const t = 铸身份令牌(占集); if (t) 副._实例ID = t; }
+        新栏.push(副);
+      }
+      continue;
+    }
+    if (!合并堆叠) { 新栏.push(it); continue; }
+    const b = 物品基S(it), 同定义 = 物品同定义S(it);
+    let 命中 = null;
+    for (const 已 of 新栏) {
+      if (!已 || !已.物品名) continue;
+      if (已.是否堆叠 !== true) continue;
+      if (件独立(已) || 件独立(it)) continue; // 拆分/独立条目不自动合回
+      if (物品基S(已) !== b) continue;
+      // 同定义才合并：空专属不得当通配（两侧专属身份必须逐字段相等），且被 物品特S 剔除的现时机械状态
+      // （当前电量/剩余电量/口罩可用剩余时长/是否开启/已用时间/使用次数/是否在制作/剩余分钟/持续时间/数量）
+      // 与 可使用次数/状态效果专属/制作专属 一并参与比较——任一处不同即并存，不静默丢一条的状态。
+      if (物品同定义S(已) !== 同定义) continue;
+      命中 = 已; break;
+    }
+    if (命中) {
+      命中.物品数量 = (Number(命中.物品数量) || 0) + (Number(it.物品数量) || 0);
+    } else 新栏.push(it);
+  }
+  栏.length = 0; 新栏.forEach(x => 栏.push(x));
+}
+function 整理同行背包(数据) {
+  for (const 名 of asArr(数据.主角?.同行栏)) {
+    const 背包 = 数据.角色?.重要角色?.[名]?.角色背包;
+    if (!Array.isArray(背包?.物品栏)) continue;
+    背包去重整理({ 背包 }, 数据, false); // 保留同行已存在的堆叠条目及实例身份
+  }
+}
+// 本地时区格式化（new Date('YYYY-MM-DD HH:mm:ss') 本地解析一致，避免 UTC 偏移）
+const 格式化 = ms => {
+  const d = new Date(ms);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+const addMin = (ms, m) => 格式化(ms + m * 60000);
+const 日期串 = t => String(t || '').slice(0, 10);
+const 现在ms = 顶层 => new Date(顶层?.时间 || Date.now()).getTime();
+// 时间基准（宽松）：Date 解析优先；失败时按数字正则提取（"2025年9月5日 10:00" 等写法亦可）；全失败返回 NaN
+const 时间基准ms = t => {
+  if (t == null) return NaN;
+  const 直 = new Date(t).getTime();
+  if (Number.isFinite(直)) return 直;
+  const m = String(t).match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})(?:\D+(\d{1,2})\D+(\d{1,2})(?:\D+(\d{1,2}))?)?/);
+  if (!m) return NaN;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
+};
+const 战斗中判定 = 顶层 => hasTag(顶层?.行动标签, '战斗') || 顶层?.情境标志?.战斗中 === true;
+// 浩劫、厄难从9月7日上午九点起计算空气暴露。天灾保留豁免。
+const 空气传播时刻 = '2025-09-07 09:00:00';
+const 空气传播起点 = 时间基准ms(空气传播时刻);
+const 污染开始时刻 = 顶 => 顶?.当前难度 === '天灾' ? 时间基准ms('2025-09-08 00:00:00') : 空气传播起点;
+const 环境污染度门控 = 顶 => 时间基准ms(顶?.时间) < 污染开始时刻(顶);
+const 感染度门槛 = 顶 => 顶?.当前难度 !== '天灾' && !环境污染度门控(顶);
+const 人类感染生效 = (感染, 顶层) =>
+  感染?.是否感染 === true && (感染.感染来源 !== '空气暴露' || 感染度门槛(顶层));
+function 人类感染起点(感染, 默认时刻) {
+  const 感染时刻 = 时间基准ms(感染?.感染时间);
+  const 起点 = Number.isFinite(感染时刻) ? 感染时刻 : 默认时刻;
+  return 感染?.感染来源 === '空气暴露' ? Math.max(空气传播起点, 起点) : 起点;
+}
+const 暴露结算 = 顶层 => 顶层?.当前难度 !== '天灾';
+// 事件中的 variables 引用（供"检查点生成"调用死亡回归存读档脚本定义的全局写入存档楼层接口）
+let 当前变量 = null;
+// 当前时间批次的临时事件时钟：自然病只能消费其生成后的剩余分钟；不写入持久变量。
+// 结算入口用 try/finally 保存并恢复它，避免异常、外部调用和嵌套结算读到陈旧上下文。
+let 当前自然疾病批次 = null;
+
+// ============================================================
+// 路径系统 · 静态路网数据（AI 不可见，不占 stat_data token）
+// 由 写卡/历史版本/暂不使用/地图工具/_gen_路网.mjs 从同目录 地图路径制作器/map.json 注入（改地图后重跑该生成器）
+// 节点区域: 安全类（清朗区/灰霾区，可走整条路线）| 危险类（暗雾区/瘴流区，只能逐路段推进）
+// 路线各段时间 = 途经节点链逐段分钟，中断时用于定位停靠节点；总时间 = 各段之和
+// ============================================================
+
 // ============================================================
 // 天气基准表 · 静态数据（AI 不可见，不占 stat_data token）
 // 由 写卡/历史版本/暂不使用/天气基准/_gen_天气基准.mjs 生成注入（改数据后重跑该生成器）
@@ -14181,10 +14435,9 @@ const 天气基准索引 = new Map((天气基准表 || []).map(x => [x[0], x]));
 const 安全类区域 = ['清朗区', '灰霾区'];
 const 是否安全类 = 区域 => 安全类区域.includes(区域);
 const 是否危险类 = 区域 => !是否安全类(区域);
-const 路网节点 = id => (路网.节点表 || []).find(n => n.节点ID === id);
 const 路网路段 = id => (路网.路段表 || []).find(e => e.路段ID === id);
 const 路网路线 = id => (路网.路线表 || []).find(r => r.路线ID === id);
-// ---- 环境感染度（唯一来源＝当前节点的区域）----
+// ---- 区域污染与场景污染----
 // 区域映射：路网节点区域 → 环境感染度四档枚举（与 _开局初始化.js 同名表同源，改一处必须同时改另一处）
 const 区域映射 = { '清朗区': '清朗', '灰霾区': '灰霾', '暗雾区': '暗雾', '瘴流区': '瘴流' };
 const 环境枚举 = ['清朗', '灰霾', '暗雾', '瘴流'];
@@ -14211,12 +14464,26 @@ function 算环境感染度(顶层) {
   if (!值) { 环境告警(区, '区域非法'); return null; }
   return 值;
 }
-// 同步：9/8 前恒清朗（既有时序门控）；否则按当前节点区域写入（同值不写）
-function 同步环境感染度(顶层) {
+// 同步：污染开始前恒清朗（既有时序门控）；否则按当前节点区域写入（同值不写）
+function 已知节点污染转场(前顶, 后顶, 起点, 终点) {
+  const 前节点 = 前顶?.地图系统?.当前节点ID, 后节点 = 后顶?.地图系统?.当前节点ID;
+  if (!前节点 || !后节点 || 前节点 === 后节点 || !Number.isFinite(起点 + 终点) || 起点 >= 终点) return null;
+  const 原环境 = 前顶.环境感染度 || 算环境感染度(前顶), 环境 = 后顶.环境感染度 || 算环境感染度(后顶);
+  if (!原环境 || !环境 || 原环境 === 环境 || 环境污染度门控(后顶)) return null;
+  return { 原环境, 环境, 起点, 终点 };
+}
+function 同步环境感染度(顶层, 回归区域 = false, 已报现场 = false) {
   if (!顶层) return;
-  if (环境污染度门控(顶层)) { if (顶层.环境感染度 !== '清朗') 顶层.环境感染度 = '清朗'; return; }
-  const 值 = 算环境感染度(顶层);
-  if (值 && 顶层.环境感染度 !== 值) 顶层.环境感染度 = 值;
+  if (环境污染度门控(顶层)) {
+    顶层.区域污染等级 = '清朗';
+    顶层.环境感染度 = '清朗';
+    return;
+  }
+  const 旧区域 = 顶层.区域污染等级;
+  const 区域 = 算环境感染度(顶层);
+  if (区域) 顶层.区域污染等级 = 区域;
+  if (区域 && (回归区域 || !环境枚举.includes(顶层.环境感染度)
+    || (!已报现场 && 旧区域 === '清朗' && 顶层.环境感染度 === 旧区域 && 区域 !== 旧区域))) 顶层.环境感染度 = 区域;
 }
 
 // --- 路径系统工具：时段 / 时段边界 / 路段对查找 ---
@@ -14483,6 +14750,53 @@ function 灾殃技能有效数值(顶层, 技能名, 参) {
   return { 类型: 参?.类型, 数值, 雨雪 };
 }
 // 命中名单：以技能中心（灾殃自身）到各生物的欧氏距离 + 相对方位判定；瞄准对象=主角（射程/近战走廊朝原点）
+function 算灾殃技能范围(数据) {
+  const 顶层 = 数据?.顶层 || {};
+  const 灾殃范围 = {};
+  Object.entries(数据?.敌人?.感染者敌人 || {}).forEach(([id, e]) => {
+    const 名 = String(e?.敌人名称 || '');
+    if (String(e?.敌人类型 || '') !== '灾殃' || !名) return; // 仅灾殃（秽行/凶搏/尸山血海无技能表）
+    const 键 = Object.keys(灾殃技能表).find(k => 名.includes(k)); // 名称含灾殃名匹配（如「贯魁·某某」）
+    if (!键) return;
+    const 表 = 灾殃技能表[键];
+    const 中心可定位 = 可定位(e.敌人距离, e.敌人方向);
+    const A = 中心可定位 ? 由方位距离取坐标(e.敌人距离, e.敌人方向) : { x: 0, y: 0 }; // 灾殃自身在主角坐标系内的水平投影点（位置未确定 → 不出殃及名单）
+    const 名册 = 生物名册(数据);                        // 主角 + 人类敌人 + 感染者敌人（含其他灾殃）
+    const 距原 = Number(e?.敌人距离);
+    const 距 = Number.isFinite(距原) ? Math.max(0, 距原) : 0; // 距离缺失/异常（如"30米"）→ 0（不判定距内，不产生 NaN 破坏 schema）
+    const 技能 = {};
+    Object.entries(表).forEach(([技能名, 参]) => {
+      const 有效 = 灾殃技能有效数值(顶层, 技能名, 参); // 与波及结算共用同一套天气修正
+      const 雨雪 = 有效.雨雪;
+      let 数值 = 有效.数值;
+      const 出 = { 类型: 参.类型, 数值: Array.isArray(数值) ? [...数值] : 数值 };
+      if (参.持续秒 != null) 出.持续秒 = 参.持续秒;
+      if (参.冷却秒 != null) 出.冷却秒 = 参.冷却秒;
+      出.说明 = 参.说明;
+      if (参.蓄力秒 != null) 出.说明 += '；' + 灾殃蓄力说明(e, 技能名, 参, new Date(顶层.时间).getTime());
+      if (参.冷却秒 != null) 出.说明 += '；再次发动间隔' + 参.冷却秒 / 60 + '分钟；' + ((Number(e.技能冷却?.[技能名]) || 0) > 0 ? '冷却未结束，不能再次使用' : '冷却已结束，仍须满足准备、体能、伤势与其他使用条件，尚未发动');
+      if (技能名 === '电解水雾' && 雨雪) { 出.数值 = null; 出.距内 = false; 出.说明 += '；雨雪天气停止喷雾，本技能失效'; } // 霆将 939100：雨雪时离开水域主动游猎、无雾（防 AI 误判仍有 20 米浓雾）
+      // 波及名单（范围内所有生物；与主角距离无关——中心=灾殃自身，瞄准对象=主角）
+      出.波及 = 中心可定位 ? 算波及(名册, A, 参, 出, id) : [];
+      出.波及数 = 出.波及.length;
+      if (Number.isFinite(距) && 距 > 0) {
+        if (参.类型 === '半径' || 参.类型 === '射程') {
+          if (Number.isFinite(Number(出.数值))) 出.距内 = 距 <= Number(出.数值); // 用修正后的 出.数值（电解水雾雨雪=null → 恒 false）
+        } else if (参.类型 === '半径分档') {
+          const 档 = [...数值].sort((a, b) => a - b);
+          let 层 = -1;
+          for (let i = 0; i < 档.length; i++) { if (距 <= 档[i]) { 层 = i; break; } }
+          出.距内档 = 层; // 0=最近档（致死）…；-1=超出全部档
+        }
+        // 投掷（生化攻城=目标为庇护所而非主角）/近战/计时 型不计 距内
+      }
+      技能[技能名] = 出;
+    });
+    灾殃范围[id] = { 名称: 名, 距离: 距, 波及口径: '范围候选，非必定命中：本发是否命中由当轮叙事与解析助手判定（闪避/掩体/格挡/免疫/打断），判定填 技能阻拦记录', 技能 };
+  });
+  return 灾殃范围;
+}
+
 function 算波及(名册, A, 参, 出, 自身ID, 无法定位表) {
   const 列 = [];
   const 类型 = String(参.类型 || '');
@@ -14513,7 +14827,7 @@ function 算波及(名册, A, 参, 出, 自身ID, 无法定位表) {
 /* 时序：本函数必须在 结算() 之前调用——
  波及写入的冲击要与「解析助手本轮申报的冲击」在同一轮合并、并被同轮 主角架势/敌人架势 结算消费；
  若放在结算之后，冲击只能等下一轮，而解析助手每轮会把 冲击 覆盖式重写（未受击=0）→ 伤害被静默抹掉。
- 名单在这里**现算**（不读上一轮的 派.灾殃技能范围，避免用到过期距离/方位）。 */
+ 按本发实际站位计算范围，并由逐发游标去重。 */
 // 技能波及游标规整：对象原样使用；被写成 JSON 字符串时解析还原（防丢去重记录 → 同一发重复施加）；其余（数组/非对象/损坏）→ 空表
 // 阻拦判定助手（技能可被阻拦，严禁绝对命中）——
 // 解析助手填 技能阻拦记录[技能名]：{判定时间,是否被阻拦,未波及}；判定时间须与本次 技能使用记录 同刻。
@@ -14597,10 +14911,18 @@ function 灾殃蓄力说明(e, 技能名, 参, 现在) {
   return '尚未开始蓄力，需要连续蓄力' + 参.蓄力秒 / 60 + '分钟，不能直接释放';
 }
 
-function 校核灾殃技能发动(数据, 旧数据) {
+function 灾殃战斗时段(起, 止, 轮首战斗, 轮末战斗) {
+  if (!(Number.isFinite(起) && Number.isFinite(止) && 止 > 起) || !轮首战斗 && !轮末战斗) return null;
+  const 中点 = 起 + (止 - 起) / 2;
+  return [轮首战斗 ? 起 : 中点, 轮末战斗 ? 止 : 中点];
+}
+
+function 校核灾殃技能发动(数据, 旧数据, 结算起点 = NaN, 本轮起点 = 结算起点) {
   if (!旧数据 || typeof 旧数据 !== 'object') return;
   const 现在 = new Date(数据.顶层?.时间).getTime();
-  const 起点 = new Date(旧数据.顶层?._上次结算时间 || 旧数据.顶层?.时间).getTime();
+  const 起点 = Number.isFinite(本轮起点) ? 本轮起点 : 时间基准ms(旧数据.顶层?._上次结算时间 || 旧数据.顶层?.时间);
+  const 段首 = Number.isFinite(结算起点) ? 结算起点 : 起点;
+  const 交战 = 灾殃战斗时段(段首, 现在, 战斗中判定(旧数据.顶层), 战斗中判定(数据.顶层));
   for (const [id, e] of Object.entries(数据.敌人?.感染者敌人 || {})) {
     if (!e || e.敌人类型 !== '灾殃') continue;
     const 键 = Object.keys(灾殃技能表).find(k => String(e.敌人名称 || '').includes(k));
@@ -14608,29 +14930,30 @@ function 校核灾殃技能发动(数据, 旧数据) {
     if (!键) continue;
     for (const [技能名, 参] of Object.entries(灾殃技能表[键])) {
       if (参.蓄力秒 != null) 校核灾殃蓄力记录(e, 旧, 技能名, 参, 现在, 起点);
-      if (参.冷却秒 == null) continue;
+      const 有冷却 = 参.冷却秒 != null;
       const 原录 = String(旧?.技能使用记录?.[技能名] || '');
       const 本录 = String(e.技能使用记录?.[技能名] || '');
-      const 原冷 = Math.max(0, Number(旧?.技能冷却?.[技能名]) || 0);
-      if (本录 === 原录) {
-        if (旧) { e.技能冷却 = e.技能冷却 || {}; e.技能冷却[技能名] = 原冷; }
+      const 原冷 = 有冷却 ? Math.max(0, Number(旧?.技能冷却?.[技能名]) || 0) : 0;
+      if (本录 === 原录 || 同时刻(本录, 原录)) {
+        if (本录 !== 原录) e.技能使用记录[技能名] = 原录;
+        if (旧 && 有冷却) { e.技能冷却 = e.技能冷却 || {}; e.技能冷却[技能名] = 原冷; }
         continue;
       }
       const 发动 = new Date(本录).getTime();
-      const 已过 = 战斗中判定(数据.顶层) && Number.isFinite(起点) && Number.isFinite(发动) ? Math.max(0, (发动 - 起点) / 1000) : 0;
+      const 已过 = 交战 && Number.isFinite(发动) ? Math.max(0, (Math.min(发动, 交战[1]) - 交战[0]) / 1000) : 0;
       if (!本录 || !Number.isFinite(发动) || !Number.isFinite(现在) || 发动 > 现在 || Number.isFinite(起点) && 发动 < 起点 || 原冷 > 已过 || 参.蓄力秒 != null && 灾殃蓄力状态(e, 技能名, 参, 发动, 原录).阶段 !== '已完成') {
         e.技能使用记录 = e.技能使用记录 || {};
         if (原录) e.技能使用记录[技能名] = 原录; else delete e.技能使用记录[技能名];
-        e.技能冷却 = e.技能冷却 || {}; e.技能冷却[技能名] = 原冷;
+        if (有冷却) { e.技能冷却 = e.技能冷却 || {}; e.技能冷却[技能名] = 原冷; }
         if (e.技能阻拦记录) delete e.技能阻拦记录[技能名];
         continue;
       }
-      e.技能冷却 = e.技能冷却 || {}; e.技能冷却[技能名] = 参.冷却秒;
+      if (有冷却) { e.技能冷却 = e.技能冷却 || {}; e.技能冷却[技能名] = 参.冷却秒; }
     }
   }
 }
-function 灾殃技能波及结算(数据, 旧数据 = null) {
-  校核灾殃技能发动(数据, 旧数据);
+function 灾殃技能波及结算(数据, 旧数据 = null, 结算起点 = NaN, 本轮起点 = 结算起点) {
+  校核灾殃技能发动(数据, 旧数据, 结算起点, 本轮起点);
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 旧游标 = 规整游标(派.技能波及游标);
@@ -14651,7 +14974,7 @@ function 灾殃技能波及结算(数据, 旧数据 = null) {
       const t = String(时刻 || '');
       if (!t) return;
       const 游标键 = id + '|' + 技能名;
-      if (旧游标[游标键] === t) { 新游标[游标键] = t; return; } // 同一发已结算过 → 不重复施加（防重roll/多轮重复）
+      if (同时刻(旧游标[游标键], t)) return; // 同一发只记一次，沿用已结算的原时刻。
       const 参 = 灾殃技能表[键]?.[技能名];
       if (!参) { 新游标[游标键] = t; if (e.技能阻拦记录 && typeof e.技能阻拦记录 === 'object') delete e.技能阻拦记录[技能名]; return; } // 未登记技能：消费记录与判定，不施加
       // 技能阻拦判定（解析助手申报）：判定时间必须等于本次 使用记录 时刻；用掉即删（含缺时刻/时刻不符的，防滞留到下一次发动被误用）
@@ -14670,15 +14993,6 @@ function 灾殃技能波及结算(数据, 旧数据 = null) {
         实际.push(x);
       });
       const 未匹配 = 完全阻拦 ? [] : 申报.map(v => String(v == null ? '' : v).trim()).filter(w => w && !名单.some(x => 波及排除命中(x, [w])));
-      if (实际.length) {
-        const 区域 = ['致命区域', '剧痛、难以行动区域', '眩晕、难以瞄准区域', '头痛不适区域'];
-        const 风险区 = { 濒死嚎叫: '听觉损伤风险区域', 轰烈抛射: '重物撞击风险区域', 近战散射: '碎石散射风险区域', 冲撞: '冲撞风险区域', 强酸: '腐蚀、燃烧风险区域', 发酵囊爆燃: '高热爆燃风险区域', 频闪强光: '致盲风险区域', 高压电: '电击、麻痹风险区域', 电解水雾: '浓雾遮蔽、导电区域', 瞬发突进: '冲撞风险区域' };
-        const 范围 = 实际.map(x => `${波及标注(x)}距技能中心${x.距离}米，处于${x.档位 == null ? (风险区[技能名] || '技能作用范围') : 区域[Math.min(x.档位, 区域.length - 1)]}`);
-        const 身份 = 记剧情通知事件(顶层, '灾殃范围',
-          `《注意！！！${名}施放${技能名}：${范围.join('；')}。请结合各自的掩护、躲避与特殊抵抗描写后果。》`,
-          JSON.stringify(['灾殃范围', id, 技能名, t]));
-        if (!身份) throw new Error('灾殃范围通知事件存储失败');
-      }
       新结果[游标键] = {
         时刻: t, 敌人: 名, 技能: 技能名,
         是否被阻拦: 完全阻拦,
@@ -14735,13 +15049,13 @@ function 规范方向(v) {
   const 组合 = 前后 + 左右 + 上下;
   return 组合 && 方向集26.has(组合) ? 组合 : '';
 }
-function 算温差(数据) {
+function 算温差(数据, 附加环境 = 数据.顶层?.附加环境,
+    效果修正 = 效果加成聚合(数据.主角, '主角.温差临界值修正').add) {
   const 气温 = Number(数据.顶层?.气温) || 0;
   const 保暖 = 装备保暖(数据.主角?.装备);
   const 成就修正 = Number(加成聚合(数据.顶层?.成就系统?.成就库, '主角.温差临界值修正').add) || 0; // 成就 焚天余烬：临界值恒久 -5
-  const 效果修正 = Number(效果加成聚合(数据.主角, '主角.温差临界值修正').add) || 0; // 物品效果：暖贴 -5 / 烈酒 -3
   const 遮蔽 = 算遮蔽状态(数据.主角);
-  const 临界值 = 10 + 环境修正(数据.顶层?.附加环境, 数据.顶层?.天气, 遮蔽) + 成就修正 + 效果修正;
+  const 临界值 = 10 + 环境修正(附加环境, 数据.顶层?.天气, 遮蔽) + 成就修正 + 效果修正;
   return Math.round((气温 + 保暖 - 临界值) * 10) / 10;
 }
 
@@ -14784,10 +15098,11 @@ function 算生理周期阶段(第几天) {
   return '黄体期';
 }
 
-// --- 营养状态（从最近三天饮食；五档全可达）---
-function 算营养状态(最近三天) {
-  const days = Object.values(最近三天 || {});
-  if (!days.length) return '正常'; // 无记录＝尚未开始消耗，按「正常」基线（不得判为最差档：开局第 1 天饮食记录天然为空）
+// --- 营养状态（按最近五天饮食判定）---
+function 算营养状态(近期饮食) {
+  const days = Object.values(近期饮食 || {}).filter(day =>
+    Array.isArray(day?.摄入食物) && day.摄入食物.some(food => typeof food === 'string' && food.trim()));
+  if (days.length < 2) return '正常';
   const 有营养 = new Set();
   let 种类 = new Set();
   days.forEach(d => {
@@ -14814,6 +15129,12 @@ function 环境异常告警(环境) {
 }
 
 // --- 暴露等级推导（从已装备口罩的暴露防护等级；无口罩为高暴露）---
+function 取佩戴口罩(装备) {
+  const 槽内 = 装备?.服装槽位?.口罩;
+  if (槽内?.口罩专属) return 槽内;
+  const 旧位 = asArr(装备?.装备槽位).filter(item => item?.口罩专属);
+  return 旧位.length === 1 ? 旧位[0] : null;
+}
 function 算暴露等级(装备) {
   const 罩 = 装备?.服装槽位?.口罩;
   if (罩 && 罩.口罩专属?.暴露防护等级) return 罩.口罩专属.暴露防护等级; // 口罩=专用服装槽（权威）；装备槽位旧数据兼容
@@ -14837,58 +15158,56 @@ function 算暴露等级最终(顶层, 装备) {
 
 // --- 负重（背包物品质量之和 + 已装备服装/装备槽位质量 + 火堆燃料质量之和，均含堆叠数量；燃料投入火堆后重量仍计入，燃烧期间负重不变）---
 function 算负重(背包, 火堆燃料, 装备) {
-  let sum = 0;
-  (Array.isArray((背包 || {}).物品栏) ? (背包 || {}).物品栏 : []).forEach(item => {
-    if (!item) return;
-    const 份 = item.是否堆叠 ? (Number(item.物品数量) || 0) : 1;
-    sum += (Number(item.物品质量) || 0) * 份;
-  });
-  Object.values((装备 || {}).服装槽位 || {}).forEach(item => {
-    if (!item) return;
-    const 份 = item.是否堆叠 ? (Number(item.物品数量) || 0) : 1;
-    sum += (Number(item.物品质量) || 0) * 份; // 已装备服装同样计入负重（设计：负重 = 所有装备和物品质量之和）
-  });
-  ((装备 || {}).装备槽位 || []).forEach(item => { if (item) sum += (Number(item.物品质量) || 0) * (item.是否堆叠 ? (Number(item.物品数量) || 0) : 1); }); // 堆叠物入装备槽不再少计负重
-  (火堆燃料 || []).forEach(f => { sum += (Number(f.物品质量) || 0) * (Number(f.数量) || 0); });
-  return Math.round(sum * 100) / 100;
+  const 物品 = [...asArr(背包?.物品栏), ...asArr(装备?.装备槽位), ...Object.values(asObj(装备?.服装槽位))];
+  const 自带 = 物品.reduce((sum, item) => {
+    if (!item) return sum;
+    const 数量 = Number(item.物品数量 ?? 1);
+    const 质量 = Number(item.物品质量);
+    return sum + (Number.isFinite(质量) && 质量 > 0 ? 质量 * (Number.isFinite(数量) ? Math.max(0, 数量) : 1) : 0);
+  }, 0);
+  const 燃料 = asArr(火堆燃料).reduce((sum, f) => sum + (Number(f?.物品质量) || 0) * (Number(f?.数量) || 0), 0);
+  return Math.round((自带 + 燃料) * 100) / 100;
 }
 
 // --- 疾病恶化触发条件判断（AI 将触发条件置空即停止；治愈中不恶化）---
-function 恶化触发(触发条件, 数据) {
+function 恶化触发(触发条件, 数据, 温差 = 算温差(数据)) {
   const 条件 = String(触发条件 || '');
   if (!条件) return false;
-  const 温差v = 算温差(数据);
-  if (条件.includes('寒冷')) return 温差v < -3; // 冻伤：寒冷条件下（温差 < -3）
+  if (条件.includes('寒冷')) return 温差 < -3; // 冻伤：寒冷条件下（温差 < -3）
   // 当前机械层只定义「持续」与「寒冷」两类可执行触发。
   // 未知字符串不能默认为持续，否则 AI 写入任意条件都会无条件扣血。
   return 条件.includes('持续');
 }
 
-// --- 感染初始化（是否感染 false→true 时初始化倒计时字段）---
-function 感染初始化(感染) {
-  if (感染?.是否感染 && !(Number(感染.剩余分钟) > 0)) {
-    感染.剩余分钟 = 100;
+// 新感染开启救治窗口。承接旧档时，只补可从感染时刻和已结算时刻确定的窗口。
+function 感染初始化(感染, 原感染, 结算起点) {
+  if (感染?.是否感染 !== true) return;
+  const 新感染 = 原感染 && (原感染.是否感染 !== true || (感染.感染时间 && 感染.感染时间 !== 原感染.感染时间));
+  if (新感染) {
     感染.健康已扣除 = 0;
     感染.治愈窗口剩余 = 20;
     感染.是否可救治 = true;
+  } else if (感染.是否可救治 !== false && !(感染.治愈窗口剩余 > 0) && !(感染.健康已扣除 > 0)) {
+    const 始 = 时间基准ms(感染.感染时间), 当前 = 时间基准ms(结算起点);
+    const 已过 = Number.isFinite(始) && Number.isFinite(当前) ? Math.max(0, (当前 - 始) / 60000) : 20;
+    感染.治愈窗口剩余 = Math.max(0, 20 - 已过);
+    感染.是否可救治 = 感染.治愈窗口剩余 > 0;
   }
 }
-function 感染初始化全(数据, 顶层, 允许人类 = true) {
-  // 人类（主角+重要角色）的殃尘感染初始化受感染度门槛（9月8日前/天灾 → 冻结不初始化）；敌人/路人感染=固有属性照常
-  if (允许人类) {
-    const 感染 = 数据.主角?.感染倒计时;
-    if (感染) {
-      // ★倒计时被整块重写而缺失/非法（解析助手按规则重写 感染倒计时 时常见）→ 必须自愈重初始化；
-      //   否则 0 值会在结算里被当成「倒计时归零」→ 当场感染转化（玩家死亡回归）且治愈窗口被关闭
-      const 剩倒计时 = 感染.剩余分钟;
-      const 缺倒计时 = 剩倒计时 == null || 剩倒计时 === '' || !Number.isFinite(Number(剩倒计时));
-      if (感染.是否感染 && (!顶层._感染已初始化 || 缺倒计时)) { 感染初始化(感染); 顶层._感染已初始化 = true; }
-      if (!感染.是否感染 && 顶层._感染已初始化) 顶层._感染已初始化 = false;
+function 感染初始化全(数据, 顶层, 前态 = null) {
+  const 旧感染 = 感染 => 前态 ? 感染 ?? {} : null;
+  const 结算起点 = 前态?.顶层?.时间 ?? 顶层?.时间;
+  const 感染 = 数据.主角?.感染倒计时;
+  if (人类感染生效(感染, 顶层)) 感染初始化(感染, 旧感染(前态?.主角?.感染倒计时), 结算起点);
+  顶层._感染已初始化 = 人类感染生效(感染, 顶层);
+  for (const 类 of ['重要角色', '路人角色']) {
+    for (const [名, 角色] of Object.entries(数据.角色?.[类] || {})) {
+      if (人类感染生效(角色?.角色感染倒计时, 顶层)) 感染初始化(角色.角色感染倒计时, 旧感染(前态?.角色?.[类]?.[名]?.角色感染倒计时), 结算起点);
     }
-    Object.values(数据.角色?.重要角色 || {}).forEach(角色 => { if (角色?.角色感染倒计时) 感染初始化(角色.角色感染倒计时); });
   }
-  Object.values(数据.角色?.路人角色 || {}).forEach(角色 => { if (角色?.角色感染倒计时) 感染初始化(角色.角色感染倒计时); });
-  Object.values(数据.敌人?.人类敌人 || {}).forEach(敌人 => { if (敌人?.敌人感染倒计时) 感染初始化(敌人.敌人感染倒计时); });
+  for (const [ID, 敌] of Object.entries(数据.敌人?.人类敌人 || {})) {
+    感染初始化(敌?.敌人感染倒计时, 旧感染(前态?.敌人?.人类敌人?.[ID]?.敌人感染倒计时), 结算起点);
+  }
 }
 
 // --- 自然疾病池：只复用现有规则/演示中已有病名；自然生成统一走持续健康损失与自然自愈 ---
@@ -14922,7 +15241,7 @@ function 疾病治愈分钟(d, 成就库) {
 }
 
 function 同部位同名疾病存在(疾病记录, 疾病名, 部位) {
-  return Object.values(疾病记录 || {}).some(d => d && d.疾病名 === 疾病名 && d.部位 === 部位 && (d.状态 === '未治愈' || d.状态 === '治愈中'));
+  return Object.values(疾病记录 || {}).some(d => d && d.疾病名 === 疾病名 && d.部位 === 部位 && ['未治愈', '治愈中', '抑制中'].includes(d.状态));
 }
 
 function 生成疾病ID(疾病记录, 疾病名, 获得时间) {
@@ -14935,7 +15254,9 @@ function 生成疾病ID(疾病记录, 疾病名, 获得时间) {
 }
 
 function 自然疾病候选(数据, 主角) {
-  const 温差v = 算温差(数据);
+  const 批 = 当前自然疾病批次;
+  const 温差v = (批?.顶层 === 数据.顶层
+    ? 批.温差段?.find(([, 止]) => 批.已过分钟 <= 止)?.[2] : null) ?? 算温差(数据);
   const 营养 = String(主角?.饮食?.营养状态 || '');
   const 水分不足 = Number(主角?.水分) <= 0 || ['隐性失衡', '营养不良', '严重匮乏'].includes(营养);
   if (温差v <= 0 && !水分不足) return 自然疾病定义.filter(d => d.疾病名 === '感冒' || d.疾病名 === '高烧');
@@ -15019,52 +15340,128 @@ function 疾病初始化(疾病记录, 成就库) {
     if (自愈) d.自然自愈计时 = true; // 未治愈和负效应保留至归零
   });
 }
-function 疾病初始化全(数据, 成就库) {
+function 新自然自愈与连续交战冲突(数据, 旧数据) {
+  const 顶 = 数据.顶层, 旧顶 = 旧数据?.顶层;
+  return 战斗中判定(旧顶) && 战斗中判定(顶) && 读驻留条件(顶) === '危险'
+    && !hasTag(顶.行动标签, '睡眠') && !hasTag(顶.行动标签, '休息')
+    && !(时间基准ms(顶._派生?.本轮睡眠?.结束) > 时间基准ms(顶._派生?.本轮睡眠?.开始));
+}
+function 纠正交战中自愈(病, 旧病, 连续交战) {
+  if (!连续交战 || 病?.治愈方式 !== '自然自愈' || 旧病?.自然自愈计时 === true) return;
+  if (病.状态 !== '未治愈' && 病.状态 !== '治愈中') return;
+  病.状态 = '未治愈';
+  病.治愈方式 = '药物治疗'; // 疾病字段的既有缺省值，未治愈时不会启动药物疗程。
+  病.治愈剩余时间 = 0;
+  病.自然自愈计时 = false;
+}
+// 病情等级和持续扣健康各用一套余数。治疗只暂停度过的时间，保留这个病程。
+function 保留病情恶化进度(病, 旧病, 归时原病) {
+  if (!病 || !旧病 || 病.获得时间 && 旧病.获得时间 && 病.获得时间 !== 旧病.获得时间) return;
+  if (病.病情恶化明细 === undefined && 旧病.病情恶化明细) 病.病情恶化明细 = { ...旧病.病情恶化明细 };
+  const 原 = 旧病.病情恶化明细, 现 = 病.病情恶化明细;
+  if (!现 || Number(原?.间隔分钟) !== Number(现.间隔分钟) || Number(原?.每次降低危急度) !== Number(现.每次降低危急度)) {
+    delete 病._病情恶化累加;
+  } else if (旧病._病情恶化累加 !== undefined) 病._病情恶化累加 = 旧病._病情恶化累加;
+  const 已结危急度 = 读疾病危急度(旧病);
+  if (现 && 归时原病 && 病.危急度 === 归时原病.危急度 && 已结危急度 !== null && 已结危急度 < 病.危急度) 病.危急度 = 已结危急度;
+}
+function 结算病情恶化(病, 分钟, 段起) {
+  const 危急度 = 读疾病危急度(病), 规则 = 病.病情恶化明细;
+  if (!规则 || 危急度 === null || 危急度 > 5 || 危急度 <= 1) return;
+  if (病.状态 !== '未治愈' && 病.状态 !== '抑制中') return;
+  if (病.自然自愈计时 === true && Number(病.治愈剩余时间) > 0) return;
+  const 间隔 = Number(规则.间隔分钟), 降幅 = Number(规则.每次降低危急度);
+  if (!Number.isFinite(间隔) || 间隔 <= 0 || !Number.isInteger(降幅) || 降幅 <= 0) return;
+  const 发病 = 时间基准ms(病.获得时间);
+  const 延迟 = Number.isFinite(段起) && Number.isFinite(发病) ? Math.max(0, (发病 - 段起) / 60000) : 0;
+  const 有效 = Number(分钟) - 延迟;
+  if (!Number.isFinite(有效) || 有效 <= 0) return;
+  const 原余时 = Number(病._病情恶化累加);
+  const 累计 = (Number.isFinite(原余时) && 原余时 > 0 ? 原余时 : 0) + 有效;
+  const 周期数 = 累计 / 间隔;
+  const 次数 = Math.floor(周期数 + Number.EPSILON * Math.max(1, 周期数));
+  if (次数 > 0) 病.危急度 = Math.max(1, 危急度 - 次数 * 降幅);
+  病._病情恶化累加 = 病.危急度 <= 1 ? 0 : Math.max(0, 累计 - 次数 * 间隔);
+}
+function 疾病初始化全(数据, 成就库, 旧数据, 归时原数据 = null) {
+  const 连续交战 = 新自然自愈与连续交战冲突(数据, 旧数据);
   Object.entries(数据.主角?.疾病 || {}).forEach(([id, 病]) => {
-    应用已定义疾病恶化规则(病);
+    保留病情恶化进度(病, 旧数据?.主角?.疾病?.[id], 归时原数据?.主角?.疾病?.[id]);
+    纠正交战中自愈(病, 旧数据?.主角?.疾病?.[id], 连续交战);
     应用疾病治疗状态(病, 数据.主角?.效果状态, id);
-    确保腹泻水分效果(id, 病, 数据.主角?.效果状态, '主角', 主角疾病路径(id));
   });
   疾病初始化(数据.主角?.疾病, 成就库);
   ['重要角色', '路人角色'].forEach(类 => Object.entries(数据.角色?.[类] || {}).forEach(([角色名, 角色]) => {
-    // 自然自愈由合法申报确认条件，不为无资源字段的角色假造营养/能量。
-    if (角色?.角色疾病) {
-      Object.entries(角色.角色疾病).forEach(([id, 病]) => {
-        应用已定义疾病恶化规则(病);
-        应用疾病治疗状态(病, 角色.角色效果状态, id);
-        // 结束条件走该角色自己的疾病容器路径（与 角色.水分消耗速度 同属一个持有者）
-        确保腹泻水分效果(id, 病, 角色.角色效果状态, '角色', 角色疾病路径(类, 角色名, id));
-      });
-      疾病初始化(角色.角色疾病, 成就库);
+    if (!角色) return;
+    const 旧角色 = 旧数据?.角色?.[类]?.[角色名];
+    角色.角色效果状态 = 归一状态效果(数据, 角色.角色效果状态, 旧角色?.角色效果状态,
+      角色.角色疾病, 旧角色?.角色疾病, ['角色', 类, 角色名, '角色疾病']);
+    const 共同交战 = 连续交战 && asArr(旧数据?.主角?.同行栏).includes(角色名) && asArr(数据.主角?.同行栏).includes(角色名)
+      && !(Number(数据.顶层._派生?.同行睡眠分钟?.[角色名]) > 0);
+    for (const [id, 病] of Object.entries(角色.角色疾病 || {})) {
+      保留病情恶化进度(病, 旧角色?.角色疾病?.[id], 归时原数据?.角色?.[类]?.[角色名]?.角色疾病?.[id]);
+      纠正交战中自愈(病, 旧角色?.角色疾病?.[id], 共同交战);
+      应用疾病治疗状态(病, 角色.角色效果状态, id);
     }
+    疾病初始化(角色.角色疾病, 成就库);
     同步已知疾病(角色);
   }));
-  ['人类敌人', '感染者敌人'].forEach(类 => Object.values(数据.敌人?.[类] || {}).forEach(敌 => {
-    if (敌?.敌人疾病) 疾病初始化(敌.敌人疾病, 成就库);
-  }));
+  for (const 类 of ['人类敌人', '感染者敌人']) {
+    for (const [id, 敌] of Object.entries(数据.敌人?.[类] || {})) {
+      for (const [键, 病] of Object.entries(敌?.敌人疾病 || {}))
+        保留病情恶化进度(病, 旧数据?.敌人?.[类]?.[id]?.敌人疾病?.[键], 归时原数据?.敌人?.[类]?.[id]?.敌人疾病?.[键]);
+      疾病初始化(敌?.敌人疾病, 成就库);
+    }
+  }
 }
 
 // --- 状态同步辅助（治愈归零删除疾病时移除状态条目）---
-function 移除状态条目(状态, 部位, 疾病名) {
-  if (!状态 || !部位 || !疾病名) return;
-  const 列表 = 状态[部位];
-  if (!Array.isArray(列表)) return;
-  状态[部位] = 列表.filter(s => !(s && s.includes(疾病名)));
+function 病伤标签短名(标签, 部位) {
+  const 名称 = String(标签 ?? '').replace(/[（(]治愈中[）)]\s*$/, '').trim();
+  const 位置 = String(部位 ?? '').trim();
+  const 肢体 = 位置.match(/^([左右])([上下]臂|[大小]腿)$/);
+  const 前缀表 = [位置];
+  if (肢体) {
+    const 侧 = 肢体[1], 段 = 肢体[2], 肢 = 段.slice(-1);
+    if (段 === '下臂') 前缀表.push(侧 + '前臂', '前臂');
+    前缀表.push(段, 侧 + 肢, 肢);
+  }
+  for (const 前缀 of 前缀表) {
+    if (前缀 && 名称.startsWith(前缀) && 名称.length > 前缀.length) return 名称.slice(前缀.length).trim();
+  }
+  return 名称;
+}
+function 移除状态条目(状态, 部位, 疾病名, 剩余疾病) {
+  if (!部位 || !疾病名 || !Array.isArray(状态?.[部位])) return;
+  const 名称 = 病伤标签短名(疾病名, 部位);
+  if (Object.values(剩余疾病).some(d => d?.部位 === 部位 && 病伤标签短名(d.疾病名, 部位) === 名称)) return;
+  状态[部位] = 状态[部位].filter(s => 病伤标签短名(s, 部位) !== 名称);
 }
 
 // --- 单条疾病结算：治愈剩余递减 / 恶化扣减 / 治愈归零删除 + 状态同步 ---
 function 疾病每次健康损失(明细) {
   const n = Number(明细.每次减少健康值);
-  return n === 0 ? 0 : (n || 1);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
-function 结算疾病条目(疾病记录, 键, d, 状态, 数据, 分钟, 扣健康, 效果列表 = null, 记录事件分钟 = null) {
+function 结算疾病条目(疾病记录, 键, d, 状态, 数据, 分钟, 扣健康, 效果列表 = null, 记录事件分钟 = null, 温差, 段起毫秒 = NaN) {
   if (!d) return;
+  if (Array.isArray(温差)) {
+    if (String(d.健康损失明细?.触发条件 || '').includes('寒冷') && 温差.length > 0) {
+      for (const [起, 止, 值] of 温差) {
+        结算疾病条目(疾病记录, 键, d, 状态, 数据, 止 - 起, 扣健康, 效果列表,
+          记录事件分钟 && (m => 记录事件分钟(起 + m)), 值, 段起毫秒 + 起 * 60000);
+        if (!Object.hasOwn(疾病记录, 键)) break;
+      }
+      return;
+    }
+    温差 = 温差[0]?.[2];
+  }
   const 自然自愈倒计时 = d.自然自愈计时 === true && d.状态 === '未治愈' && Number(d.治愈剩余时间) > 0;
   if ((d.状态 === '治愈中' || 自然自愈倒计时) && Number(d.治愈剩余时间) > 0) {
     d.治愈剩余时间 = Math.max(0, Number(d.治愈剩余时间) - 分钟);
     if (d.治愈剩余时间 <= 0) { // 倒计时归零：删除疾病对象并同步移除状态条目 + 自动清理 来源=疾病ID 的效果（防止疾病型效果残留）
       delete 疾病记录[键];
-      移除状态条目(状态, d.部位, d.疾病名);
+      移除状态条目(状态, d.部位, d.疾病名, 疾病记录);
       // 规则允许状态侧把治愈标记单独写成「（治愈中）」；疾病删除后，
       // 只有同部位仍有其它治愈中疾病时才保留该标记，避免留下孤儿状态。
       const 部位列表 = 状态?.[d.部位];
@@ -15080,9 +15477,19 @@ function 结算疾病条目(疾病记录, 键, d, 状态, 数据, 分钟, 扣健
       return;
     }
   }
-  if (d.状态 === '未治愈' && d.健康损失明细 && 恶化触发(d.健康损失明细.触发条件, 数据)) {
+  if (温差 === null && String(d.健康损失明细?.触发条件 || '').includes('寒冷')) {
+    结算病情恶化(d, 分钟, 段起毫秒);
+    return;
+  }
+  let 病情已结分钟 = 0;
+  const 病情结算至 = 事件分钟 => {
+    结算病情恶化(d, 事件分钟 - 病情已结分钟, 段起毫秒 + 病情已结分钟 * 60000);
+    病情已结分钟 = 事件分钟;
+  };
+  if (d.状态 === '未治愈' && d.健康损失明细 && 恶化触发(d.健康损失明细.触发条件, 数据, 温差)) {
     const 间隔 = Number(d.健康损失明细.间隔分钟) || 0;
-    if (间隔 > 0) {
+    const 每次损失 = 疾病每次健康损失(d.健康损失明细);
+    if (Number.isFinite(间隔) && 间隔 > 0 && 每次损失 > 0) {
       const 原恶化累加 = Number.isFinite(Number(d._恶化累加)) ? Math.max(0, Number(d._恶化累加)) : 0;
       const 本批分钟 = Number.isFinite(Number(分钟)) ? Math.max(0, Number(分钟)) : 0;
       const 已到期次数 = Math.floor(原恶化累加 / 间隔);
@@ -15091,9 +15498,13 @@ function 结算疾病条目(疾病记录, 键, d, 状态, 数据, 分钟, 扣健
       const 本批到期次数 = Math.floor(本批累计 / 间隔);
       const 总次数 = 已到期次数 + 本批到期次数;
       if (总次数 > 0) {
-        const 每次损失 = 疾病每次健康损失(d.健康损失明细);
+        if (!Number.isSafeInteger(总次数)) {
+          病情结算至(分钟);
+          return;
+        }
         for (let i = 0; i < 总次数; i++) {
           const 事件分钟 = i < 已到期次数 ? 0 : 间隔 - 旧余数 + (i - 已到期次数) * 间隔;
+          病情结算至(Math.min(分钟, 事件分钟));
           if (typeof 记录事件分钟 === 'function') 记录事件分钟(事件分钟);
           扣健康(每次损失);
         }
@@ -15103,69 +15514,115 @@ function 结算疾病条目(疾病记录, 键, d, 状态, 数据, 分钟, 扣健
       }
     }
   } else if (d.状态 === '未治愈') d._恶化累加 = 0;
+  病情结算至(分钟);
 }
 
-// --- 单条感染倒计时结算（每分钟 -1；健康每分钟 -1 并累计；归零 → 转化）---
-function 结算单个感染(感染, 扣健康, 转化, 分钟, 读健康 = null, 标记死亡 = null) {
-  if (!感染 || !感染.是否感染) return null;
-  const 批次分钟 = Number.isFinite(Number(分钟)) ? Math.max(0, Number(分钟)) : 0;
-  const 原剩余值 = 感染.剩余分钟;
-  const 原剩余分钟 = Number(原剩余值);
-  const 剩余值有效 = 原剩余值 != null && 原剩余值 !== '' && Number.isFinite(原剩余分钟);
-  const 结算前健康 = typeof 读健康 === 'function' ? Number(读健康()) : NaN;
-  // 健康侵蚀只覆盖实际仍处于感染倒计时的分钟；跨大时间步到达归零后，
-  // 剩余时间属于感染结束后的时段，不能继续扣健康或累计“已扣除”。
-  const 有效感染分钟 = 剩余值有效
-    ? Math.min(批次分钟, Math.max(0, 原剩余分钟))
-    : 0;
-  感染.剩余分钟 = Math.max(0, (Number(感染.剩余分钟) || 0) - 批次分钟);
-  感染.治愈窗口剩余 = Math.max(0, (Number(感染.治愈窗口剩余) || 0) - 批次分钟);
-  if (扣健康 && 有效感染分钟 > 0) {
-    扣健康(有效感染分钟);
-    感染.健康已扣除 = (Number(感染.健康已扣除) || 0) + 有效感染分钟;
-  }
-  if (感染.治愈窗口剩余 <= 0 && 感染.是否可救治) 感染.是否可救治 = false;
-  const 剩分钟 = 感染.剩余分钟; // 缺失/非法值不得判为归零（null <= 0 在 JS 为真，会误触发转化）
-  const 本批归零 = 剩余值有效 && 原剩余分钟 > 0 && 剩分钟 <= 0;
-  if (本批归零 && 转化) {
-    // 主角传入健康读数时，健康在更早分钟归零=普通死亡；恰好在倒计时归零分钟归零=感染转化优先。
-    const 同分钟归零 = Number.isFinite(结算前健康) && 结算前健康 > 0 && 结算前健康 >= 有效感染分钟;
-    if (!Number.isFinite(结算前健康) || 同分钟归零) 转化();
-    else if (typeof 标记死亡 === 'function') 标记死亡();
-  } else if (typeof 标记死亡 === 'function' && typeof 读健康 === 'function' && Number(读健康()) <= 0) {
-    标记死亡();
-  }
-  return { 原剩余分钟, 有效感染分钟, 剩余分钟: 剩分钟, 本批归零 };
+function 处理创伤救治请求(数据) {
+  const 顶 = 数据.顶层, 派 = 顶?._派生;
+  const 请求 = 派?.创伤救治请求;
+  if (!请求) return;
+  派.创伤救治请求 = null;
+  const 归属 = 解析使用归属(数据, 请求.目标角色);
+  if (归属.失败 || !归属.对象) return;
+  const 主角 = 归属.类型 === '主角', 对象 = 归属.对象;
+  const 感染 = 主角 ? 对象.感染倒计时 : 对象.角色感染倒计时;
+  const 生命 = 主角 ? 对象.生命状态 : 对象.角色生命状态;
+  if (生命 !== '存活' || 感染?.是否感染 !== true || 感染.感染来源 !== '创伤' || 感染.受伤部位 !== 请求.部位) return;
+  const 相隔分钟 = (时间基准ms(顶.时间) - 时间基准ms(感染.感染时间)) / 60000;
+  if (!(相隔分钟 >= 0 && 相隔分钟 < 20) || 感染.是否可救治 !== true || !(感染.治愈窗口剩余 > 0)) return;
+  if (请求.方式 === '截肢') {
+    if (!/^[左右](?:上臂|下臂|大腿|小腿)$/.test(请求.部位)) return;
+  } else if (请求.方式 === '铜剂救治') {
+    const 疾病键 = 主角 ? '疾病' : '角色疾病';
+    const 状态键 = 主角 ? '状态' : '角色状态';
+    const 疾病表 = 对象[疾病键] ?? (对象[疾病键] = {});
+    const 状态表 = 对象[状态键] ?? (对象[状态键] = {});
+    疾病表[`铜中毒@${感染.感染时间}`] = {
+      疾病名: '铜中毒', 获得时间: 顶.时间, 危急度: 3, 获得方式: '外部致病因', 部位: '全身',
+      状态: '未治愈', 治愈方式: '药物治疗', 治愈剩余时间: 0, 描述: '铜剂救治后出现中毒',
+    };
+    状态表.全身 = [...new Set([...asArr(状态表.全身), '铜中毒'])];
+  } else return;
+  感染.是否感染 = false;
+  感染.治愈窗口剩余 = 0;
+  感染.是否可救治 = false;
+  if (主角) 顶._感染已初始化 = false;
 }
-function 结算感染(数据, 分钟, 主角扣健康 = null) {
-  const 顶层 = 数据.顶层 || (数据.顶层 = {});
-  const 主角 = 数据.主角 || (数据.主角 = {});
-  const 允许人类 = 感染度门槛(顶层); // 人类殃尘感染受门槛（9月8日前/天灾 → 主角/重要角色不结算、倒计时冻结）
-  // 主角：每分钟 -1 健康并累计健康已扣除；归零 → 感染转化（僵蚕期结束）
-  if (允许人类) {
-    结算单个感染(主角.感染倒计时,
-      n => {
-        if (typeof 主角扣健康 === 'function') 主角扣健康(n, false, '感染侵蚀');
-        else { 主角.健康 = clamp((主角.健康 ?? 0) - n, 0, 100); 记史(顶层, '健康', '感染侵蚀', 主角.健康); }
-      },
-      () => { if (主角.生命状态 === '存活') { 主角.生命状态 = '感染转化'; if (主角.感染倒计时) { 主角.感染倒计时.是否感染 = false; 主角.感染倒计时.剩余分钟 = 0; } } },
-      分钟,
-      () => 主角.健康,
-      () => { 记缓慢死亡(数据); });
-    if (主角.感染倒计时?.是否感染) 记史(顶层, '感染', '倒计时推进', 主角.感染倒计时.剩余分钟 ?? 0); // B2：未感染（无倒计时/已转化）不记，防 0 值污染窗口
-    // 重要角色：同主角规则（同伴历史独立窗口 20 条）
-    Object.values(数据.角色?.重要角色 || {}).forEach(角色 => {
-      结算单个感染(角色.角色感染倒计时,
-        n => { 角色.角色健康 = clamp((角色.角色健康 ?? 0) - n, 0, 100); 记史(顶层, '健康', '感染侵蚀', 角色.角色健康, 20, 角色); },
-        () => { if (角色.角色生命状态 === '存活') { 角色.角色生命状态 = '感染转化'; if (角色.角色感染倒计时) { 角色.角色感染倒计时.是否感染 = false; 角色.角色感染倒计时.剩余分钟 = 0; } } },
-        分钟);
-      if (角色.角色感染倒计时?.是否感染) 记史(顶层, '感染', '倒计时推进', 角色.角色感染倒计时.剩余分钟 ?? 0, 20, 角色); // B2：未感染（无倒计时/已转化）不记，防 0 值污染窗口
-    });
+
+function 灰缕症转化(顶层, 角色, 是主角, 时刻 = 顶层?.时间) {
+  const 健康 = 是主角 ? '健康' : '角色健康';
+  const 生命 = 是主角 ? '生命状态' : '角色生命状态';
+  const 感染 = 是主角 ? 角色?.感染倒计时 : 角色?.角色感染倒计时;
+  if (角色?.[生命] !== '存活' || 角色[健康] == null || !(Number(角色[健康]) <= 0)
+    || !人类感染生效(感染, 顶层)) return false;
+  const 发生 = 时间基准ms(时刻), 开始 = 时间基准ms(感染.感染时间);
+  if (Number.isFinite(发生) && Number.isFinite(开始) && 发生 < 开始) return false;
+  角色[生命] = '感染转化';
+  if (是主角) 记缓慢死亡({ 顶层, 主角: 角色 });
+  感染.是否感染 = false;
+  感染.治愈窗口剩余 = 0;
+  感染.是否可救治 = false;
+  return true;
+}
+
+function 灰缕症转化时刻(数据, 起, 止) {
+  if (数据.主角?.生命状态 !== '感染转化') return null;
+  return 数据.顶层?._派生?.数值历史?.findLast(row =>
+    row?.对象 === '健康' && row.因素 === '感染侵蚀' && row.变化后 === 0 && row.时间 >= 起 && row.时间 <= 止)?.时间 ?? null;
+}
+
+function 推进灰缕症救治窗口(感染, 分钟) {
+  感染.治愈窗口剩余 = Math.max(0, (Number(感染.治愈窗口剩余) || 0) - 分钟);
+  if (感染.治愈窗口剩余 === 0) 感染.是否可救治 = false;
+}
+
+function 结算感染(数据, 分钟, 主角扣健康 = null, 其余健康损失 = null, 空气感染起时 = null) {
+  const 顶层 = 数据.顶层;
+  const 段起 = 当前自然疾病批次?.起始毫秒;
+  const 开始偏移 = 感染 => Number.isFinite(段起)
+    ? clamp((人类感染起点(感染, 段起) - 段起) / 60000, 0, 分钟) : 0;
+  const 结算人物 = (角色, 是主角) => {
+    const 健康 = 是主角 ? '健康' : '角色健康';
+    const 生命 = 是主角 ? '生命状态' : '角色生命状态';
+    const 感染 = 是主角 ? 角色?.感染倒计时 : 角色?.角色感染倒计时;
+    const 空气偏移 = 空气感染起时?.get(角色);
+    if (角色?.[生命] !== '存活' || !(空气偏移 >= 0 || 人类感染生效(感染, 顶层))) return;
+    let 已结 = 空气偏移 ?? 开始偏移(感染);
+    const 侵蚀至 = 终点 => {
+      if (角色[生命] !== '存活' || 终点 < 已结) return;
+      if (!感染.是否感染 && !空气暴露感染(数据, 是主角 ? null : 角色, 结算记史时刻(顶层, 已结))) return;
+      const 前 = 有效健康(角色[健康] ?? 100, 是主角 ? 角色.疾病 : 角色.角色疾病);
+      const 实际 = Math.min(终点 - 已结, Math.max(0, 前));
+      const 扣到 = 已结 + 实际;
+      已结 = 终点;
+      推进灰缕症救治窗口(感染, 实际);
+      if (实际 > 0) {
+        if (是主角 && typeof 主角扣健康 === 'function') 主角扣健康(实际, false, '感染侵蚀', 扣到);
+        else {
+          角色[健康] = clamp(前 - 实际, 0, 100);
+          记史(顶层, '健康', '感染侵蚀', 角色[健康], 是主角 ? 40 : 20, 是主角 ? null : 角色, 前, 结算记史时刻(顶层, 扣到));
+        }
+        感染.健康已扣除 = (Number(感染.健康已扣除) || 0) + 实际;
+      }
+      if (实际 > 0) 灰缕症转化(顶层, 角色, 是主角, 结算记史时刻(顶层, 扣到));
+    };
+    const 其他 = 其余健康损失?.get(角色) || [];
+    for (const 项 of 其他.sort((a, b) => a.分钟 - b.分钟)) {
+      侵蚀至(项.分钟);
+      if (角色[生命] !== '存活') return;
+      项.执行();
+    }
+    侵蚀至(分钟);
+  };
+  结算人物(数据.主角, true);
+  for (const 类 of ['重要角色', '路人角色']) {
+    for (const 角色 of Object.values(数据.角色?.[类] || {})) 结算人物(角色, false);
   }
-  // 路人角色 / 人类敌人：仅倒计时递减（不扣健康），处决/转化由 AI 按叙事处理。
-  // 门槛只约束"人类疑似感染"（主角/重要角色的殃尘感染倒计时）；感染者敌人的倒计时=其固有属性（本就感染），不受 9月8日/天灾 门槛影响
-  Object.values(数据.角色?.路人角色 || {}).forEach(角色 => { 结算单个感染(角色.角色感染倒计时, null, null, 分钟); });
-  Object.values(数据.敌人?.人类敌人 || {}).forEach(敌人 => { 结算单个感染(敌人.敌人感染倒计时, null, null, 分钟); });
+  // 人类敌人的生命状态按实际遭遇登记，保留可判断的救治时限。
+  for (const 敌 of Object.values(数据.敌人?.人类敌人 || {})) {
+    const 感染 = 敌?.敌人感染倒计时;
+    if (敌?.敌人生命状态 === '存活' && 人类感染生效(感染, 顶层)) 推进灰缕症救治窗口(感染, 分钟 - 开始偏移(感染));
+  }
 }
 
 // ============================================================
@@ -15191,26 +15648,100 @@ function 效果加成聚合(主角, 目标) {
   return { add, percent };
 }
 // 效果状态计时：每个状态都有持续时间——剩余分钟必须为正数，按游戏内时间递减归零移除；null/负/0/非数字一律立即移除（防永久残留兜底）；主角 + 重要角色/路人角色统一计时
+function 效果段内到期分钟(效果, 疾病, 分钟) {
+  let 截至 = 效果有时长(效果) ? Math.min(分钟, Number(效果.剩余分钟)) : 分钟;
+  const 病 = 疾病 && Object.hasOwn(疾病, 效果.来源) ? 疾病[效果.来源] : null;
+  if ((病?.自然自愈计时 === true || 病?.状态 === '治愈中') && Number(病.治愈剩余时间) > 0) {
+    截至 = Math.min(截至, Number(病.治愈剩余时间));
+  }
+  return 截至;
+}
+function 段内温差(数据, 分钟, 附加环境) {
+  const 结束点 = new Map([[分钟, 0]]);
+  let 修正 = 0;
+  for (const 效果 of asArr(数据.主角?.效果状态)) {
+    if (!效果期限有效(效果) || 效果.目标变量 !== '主角.温差临界值修正') continue;
+    const 数值 = Number(效果.数值);
+    if (!Number.isFinite(数值) || 数值 === 0 || !['add', 'subtract'].includes(效果.类型)) continue;
+    const 变动 = 效果.类型 === 'add' ? 数值 : -数值;
+    const 到期 = 效果段内到期分钟(效果, 数据.主角?.疾病, 分钟);
+    修正 += 变动;
+    结束点.set(到期, (结束点.get(到期) ?? 0) + 变动);
+  }
+  const 段 = [];
+  let 起 = 0;
+  for (const [止, 到期] of [...结束点].sort(([a], [b]) => a - b)) {
+    if (止 > 起) 段.push([起, 止, 算温差(数据, 附加环境, 修正)]);
+    修正 -= 到期;
+    起 = 止;
+  }
+  return 段;
+}
+function 疾病温差区间(温差段, 起, 分钟) {
+  if (温差段.length === 1) return 温差段[0][2];
+  const 止 = 起 + 分钟;
+  return 温差段
+    .map(([a, b, 温差]) => [Math.max(0, a - 起), Math.min(止, b) - 起, 温差])
+    .filter(([a, b]) => b > a);
+}
+function 段内效果百分比(持有者, 目标, 分钟) {
+  if (!(分钟 > 0)) return Math.max(-100, 效果加成聚合(持有者, 目标).percent);
+  const 结束点 = new Map([[分钟, 0]]);
+  let 当前 = 0;
+  const 疾病 = 持有者?.疾病 ?? 持有者?.角色疾病;
+  for (const 效果 of asArr(持有者?.效果状态 ?? 持有者?.角色效果状态)) {
+    if (!效果期限有效(效果) || 效果.目标变量 !== 目标 || 效果.类型 !== 'percent') continue;
+    const 数值 = Number(效果.数值);
+    if (!Number.isFinite(数值) || 数值 === 0) continue;
+    const 有效分钟 = 效果段内到期分钟(效果, 疾病, 分钟);
+    当前 += 数值;
+    结束点.set(有效分钟, (结束点.get(有效分钟) ?? 0) + 数值);
+  }
+  let 累计 = 0, 上一刻 = 0;
+  for (const [结束, 到期] of [...结束点].sort(([a], [b]) => a - b)) {
+    累计 += (结束 - 上一刻) * Math.max(-100, 当前);
+    当前 -= 到期;
+    上一刻 = 结束;
+  }
+  return 累计 / 分钟;
+}
+function 记状态效果结束(数据, e, 角色名 = '') {
+  const 名 = String(e.效果名称 || '').trim();
+  if (!数据.顶层 || !名 || asArr(e.结束条件?.变量路径).some(k => k === '疾病' || k === '角色疾病')) return;
+  const 文 = 角色名 ? 角色名 + '身上' + 名 + '的作用已经消退。' : 名 + '的作用已经消退。';
+  同步记剧情通知事实事件(数据.顶层, '状态效果结束', '注意：' + 文,
+    JSON.stringify(['状态效果结束', 角色名, e.效果ID || 状态效果身份(e)]));
+}
 function 结算效果状态(数据, 分钟) {
   const 增量 = Number.isFinite(Number(分钟)) ? Math.max(0, Number(分钟)) : 0;
-  const 计时 = 列表 => asArr(列表).filter(e => {
-    if (!e) return false;
-    if (e.剩余分钟 !== null && e.剩余分钟 !== undefined && e.剩余分钟 !== '' && Number.isFinite(Number(e.剩余分钟)) && Number(e.剩余分钟) <= 0) return false; // 显式到期优先，不让条件型效果复活
-    if (效果结束条件满足(数据, e.结束条件)) return false;
-    if (!效果期限有效(e)) return true; // 历史漏项保留待补正，聚合侧禁止生效。
+  const 计时 = (列表, 可提醒, 角色名) => asArr(列表).filter(e => {
+    if (!e || 效果禁止回血(e)) return false;
+    if (效果时长已尽(e)) return false;
+    if (效果结束条件满足(数据, e.结束条件)) {
+      if (可提醒) 记状态效果结束(数据, e, 角色名);
+      return false;
+    }
+    if (!效果有时长(e) && !效果条件可检验(数据, e.结束条件)) return false;
     if (效果有时长(e)) {
       e.剩余分钟 = Math.max(0, Number(e.剩余分钟) - 增量);
-      if (e.剩余分钟 <= 0) return false;
+      if (e.剩余分钟 <= 0) {
+        if (可提醒) 记状态效果结束(数据, e, 角色名);
+        return false;
+      }
     }
     return true;
   });
-  if (数据.主角?.效果状态?.length) 数据.主角.效果状态 = 计时(数据.主角.效果状态);
-  ['重要角色', '路人角色'].forEach(类 => {
-    Object.values(数据.角色?.[类] || {}).forEach(角色 => {
+  if (数据.主角?.效果状态?.length) 数据.主角.效果状态 = 计时(数据.主角.效果状态, true);
+  for (const 类 of ['重要角色', '路人角色']) {
+    for (const [角色名, 角色] of Object.entries(数据.角色?.[类] || {})) {
       const 列表 = 角色?.角色效果状态 || 角色?.效果状态;
-      if (列表?.length) 角色.角色效果状态 = 计时(列表);
-    });
-  });
+      const 可提醒 = 类 === '重要角色' && asArr(数据.主角?.同行栏).includes(角色名);
+      if (列表?.length) {
+        角色.角色效果状态 = 计时(列表, 可提醒, 角色名);
+        if (角色.效果状态 === 列表 && 角色.效果状态 !== 角色.角色效果状态) 角色.效果状态 = 角色.角色效果状态;
+      }
+    }
+  }
 }
 // 照明设备：开启的照明类电器（名称含 手电/头灯/灯；收音机等非照明设备开启不算光源）
 function 照明设备开启(主角) {
@@ -15241,10 +15772,6 @@ function 背包栏(主角) {
   return [];
 }
 // 背包同名聚合持有数（堆叠按数量、非堆叠按件计）
-// 可用数量（排除在制半成品）：消耗既有物品的校验与扣减必须按本口径，
-// 否则暂停中的半成品会被当原料吞掉（连同制作进度）
-function 背包可用数量(主角, 名) { let n = 0; for (const it of 背包栏(主角)) { if (!it || it.物品名 !== 名 || it.制作专属) continue; n += it.是否堆叠 ? (Number(it.物品数量) || 0) : 1; } return n; }
-function 槽位可用数量(主角, 名) { let n = 0; for (const x of 槽位同名详情(主角, 名)) { if (!x || !x.it || x.it.制作专属) continue; n += x.it.是否堆叠 ? (Number(x.it.物品数量) || 0) : 1; } return n; }
 function 背包持有数量(主角, 名) {
   const 栏 = 背包栏(主角);
   return 栏.filter(it => it && it.物品名 === 名).reduce((s, it) => s + (it.是否堆叠 ? (Number(it.物品数量) || 0) : 1), 0);
@@ -15315,8 +15842,8 @@ function 宝统一身份(件) { const t = 件身份(件); if (t) return t; retur
 // 宿主点选候选（主角与同伴同一套公式）：背包 → 装备槽 → 服装槽
 function 宿主点选候选(宿主) {
   const out = [];
-  for (const it of ((宿主 && 宿主.背包 && 宿主.背包.物品栏) || [])) if (it && typeof it === 'object') out.push({ it, 位置: '背包', 槽位: null });
-  for (const it of ((宿主 && 宿主.装备 && 宿主.装备.装备槽位) || [])) if (it && typeof it === 'object') out.push({ it, 位置: '装备', 槽位: null });
+  for (const it of asArr(宿主?.背包?.物品栏)) if (it && typeof it === 'object') out.push({ it, 位置: '背包', 槽位: null });
+  for (const it of asArr(宿主?.装备?.装备槽位)) if (it && typeof it === 'object') out.push({ it, 位置: '装备', 槽位: null });
   const 服 = (宿主 && 宿主.装备 && 宿主.装备.服装槽位) || {};
   for (const 槽 of Object.keys(服)) { const it = 服[槽]; if (it && typeof it === 'object') out.push({ it, 位置: '服装', 槽位: 槽 }); }
   return out;
@@ -15589,17 +16116,41 @@ function 记日志(顶层, 操作, 物品名, 数量 = null, 目标 = null, 结�
 }
 // 叙事回执消费：解析助手确认【已描写】的待办 → 脚本移除对应待办（幂等；未描写/无法描写保留待办供提示与重试）
 let 半字段回执已告警 = false; // 仅内存：归属只给一项的回执只告警一次（后台，不落盘、不进变量结构、不新增前端文案）
+function 整理往轮通知(顶层) {
+  const 派 = 顶层?._派生, 仓 = 派?.$剧情通知;
+  if (!Array.isArray(仓?.事件)) return;
+  const 线 = 派.时间线状态?.当前序号, 认领 = 仓.决战重围?.认领;
+  const 日志 = new Set((Array.isArray(派.物品操作日志) ? 派.物品操作日志 : []).map(x => x?.序号));
+  const 留 = [], 生产键 = new Set();
+  let 旧数 = 0, 死亡已留 = false;
+  for (let i = 仓.事件.length - 1; i >= 0; i--) {
+    const e = 仓.事件[i];
+    if (!e) continue;
+    const 同线 = !线 || !e.线 || e.线 === 线;
+    let 保留 = 同线 && e.已交付 !== true && e.来源已证 !== false || (认领 && e.身份 === 认领);
+    if (!死亡已留 && 同线 && e.类型 === '缓慢死亡') { 保留 = true; 死亡已留 = true; }
+    let 事实;
+    try { 事实 = JSON.parse(e.事实键); } catch {}
+    if (e.类型 === '状态栏食用' && 事实?.日志序号 != null && 日志.has(事实.日志序号)) 保留 = true;
+    if (!保留 && ++旧数 > 40) continue;
+    留.push(e);
+    if (Array.isArray(事实) && Number.isSafeInteger(事实[1])) 生产键.add(事实[0]);
+  }
+  仓.事件 = 留.reverse();
+  for (const 键 of Object.keys(仓.生产序号 || {})) if (!生产键.has(键)) delete 仓.生产序号[键];
+}
 function 消费叙事回执(顶层) {
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 回 = Array.isArray(派.叙事回执) ? 派.叙事回执 : [];
   if (!回.length) return;
   const 移除 = (arr, 谓) => { if (!Array.isArray(arr)) return; for (let i = arr.length - 1; i >= 0; i--) if (谓(arr[i])) arr.splice(i, 1); };
   for (const r of 回) {
-    if (r.状态 !== '已描写') continue;
+    if (r?.状态 !== '已描写') continue;
     const 匹配 = (x) => {
-        // 半字段归属不完整：只给目标/持有者之一 → 本次不清任何待办（不猜另一个角色）；两项都缺＝旧格式只指主角自身
+        // 食用允许只填食用者；使用须同时有疗效目标和持有者。均缺省沿用主角自身。
         const 给了目标 = 归属给了(r.目标角色), 给了持有 = 归属给了(r.药品持有者);
-        if (给了目标 !== 给了持有) { if (!半字段回执已告警) { 半字段回执已告警 = true; try { console.warn('[冷代码] 叙事回执归属只给一项：按归属不完整处理，本次不清任何待办'); } catch (e) {} } return false; }
+        const 归属不完整 = r.操作 === '食用' ? (!给了目标 && 给了持有) : (给了目标 !== 给了持有);
+        if (归属不完整) { if (!半字段回执已告警) { 半字段回执已告警 = true; try { console.warn('[冷代码] 叙事回执归属只给一项：按归属不完整处理，本次不清任何待办'); } catch (e) {} } return false; }
       // 同轮顺序（隔离候选）：回执带显式 待办ID → 只命中带同 ID 的条目，不再顺手清掉无 ID 条目
       if (r.待办ID) return !!x.待办ID && String(x.待办ID) === String(r.待办ID);
       const 部位 = v => String(v || '') === '任意' ? '' : String(v || '');
@@ -15618,7 +16169,14 @@ function 消费叙事回执(顶层) {
     for (const 键 of ['使用待办', '生火待办', '储藏点待办', '赠予待办', '制作待办']) 移除(派[键], 匹配);
   }
   // 空回执（无 待办ID/物品名/操作）既不能匹配待办也无法提示，直接丢弃（原逻辑永久保留 → 上下文滞留）
-  派.叙事回执 = 回.filter(r => r.状态 !== '已描写' && (r.待办ID || r.物品名 || r.操作));
+  const 已见 = new Set();
+  派.叙事回执 = 回.slice().reverse().filter(r => {
+    if (!r || !(r.待办ID || r.物品名 || r.操作)) return false;
+    const 键 = r.待办ID || JSON.stringify([r.操作, r.物品名, r.部位, r.目标角色, r.药品持有者, r.同伴名, r.储藏点名]);
+    if (已见.has(键)) return false;
+    已见.add(键);
+    return r.状态 !== '已描写';
+  }).slice(0, 50).reverse();
 }
 
 // 日志操作 → 结果字段映射（结果复位与"陈旧"判定共用）
@@ -15705,7 +16263,7 @@ function 路线待办失效原因(顶层, 链, 名) {
   if (当前可读 && String(链[0]) !== String(当前)) return '等待期间位置已变：原定起点「' + 取(链[0]) + '」与当前所在「' + 取(当前) + '」不符，原路线不再可用';
   let 校 = null;
   try {
-    校 = (typeof 规划链校验 === 'function') ? 规划链校验(链) : null;
+    校 = (typeof 规划链校验 === 'function') ? 规划链校验(链, 顶层) : null;
   } catch (e) { }
   if (校 && 校.错误) return '完整规划链校验未通过：' + String(校.错误);
   if (!当前可读) return '当前所在节点不可读，无法确认可按此路线出发（执行层会以「规划起点与当前节点不符」拒绝）';
@@ -15716,7 +16274,10 @@ function 待办提示行(顶层) {
   const 派 = (顶层 && 顶层._派生) || {};
   const 行 = [];
   const 使用 = 派.使用待办;
-  if (Array.isArray(使用)) for (const x of 使用) if (x && x.物品名) 行.push('「' + (x.操作 === '使用' ? '使用' : '食用') + '」' + x.物品名 + '×' + (Number(x.数量) || 1) + (x.部位 ? '（部位：' + x.部位 + '）' : '') + 引用附注(x));
+  if (Array.isArray(使用)) for (const x of 使用) if (x && x.物品名) {
+    const 归属 = [x.目标角色 && ('目标角色：' + x.目标角色), x.药品持有者 && ('持有者：' + x.药品持有者)].filter(Boolean);
+    行.push('「' + (x.操作 === '使用' ? '使用' : '食用') + '」' + x.物品名 + '×' + (Number(x.数量) || 1) + (x.部位 ? '（部位：' + x.部位 + '）' : '') + (归属.length ? '（' + 归属.join('；') + '）' : '') + 引用附注(x));
+  }
   const 生火 = 派.生火待办;
   if (生火 && (生火.生火物 || (Array.isArray(生火.燃料) && 生火.燃料.length))) 行.push('「生火」' + (生火.生火物 || '—') + (Array.isArray(生火.燃料) && 生火.燃料.length ? ' + 燃料 ' + 生火.燃料.map(f => (f && f.物品名) + '×' + (Number(f && f.数量) || 1)).join('、') : ''));
   const 路线原 = 派.路线待办;
@@ -15732,7 +16293,7 @@ function 待办提示行(顶层) {
     let 危文 = '';
     try {
       if (typeof 规划链校验 === 'function') {
-        const 校 = 规划链校验(链);
+        const 校 = 规划链校验(链, 顶层);
         if (校 && !校.错误 && Array.isArray(校.段)) {
           const 危 = 校.段.findIndex(x => x.危险);
           const 总 = 校.段.reduce((s, x) => s + (Number(x.时间) || 0), 0);
@@ -15749,12 +16310,12 @@ function 待办提示行(顶层) {
   const 储藏 = 派.储藏点待办;
   if (储藏 && 储藏.储藏点名) 行.push('「储藏点·' + (储藏.操作 || '存取') + '」' + 储藏.储藏点名 + (Array.isArray(储藏.物品) && 储藏.物品.length ? '：' + 储藏.物品.map(x => (x && x.物品名) ? String(x.物品名) + 引用附注(x) : '').filter(Boolean).join('、') : ''));
   const 赠予 = 派.赠予待办;
-  if (赠予 && 赠予.同伴名) 行.push('「赠予」给 ' + 赠予.同伴名 + (Array.isArray(赠予.物品) && 赠予.物品.length ? '：' + 赠予.物品.map(x => (x && x.物品名) ? String(x.物品名) + 引用附注(x) : '').filter(Boolean).join('、') : ''));
+  if (赠予?.交出方 && 赠予?.接收方) 行.push('「赠予」' + 赠予.交出方 + '交给' + 赠予.接收方 + (Array.isArray(赠予.物品) && 赠予.物品.length ? '：' + 赠予.物品.map(x => (x && x.物品名) ? String(x.物品名) + 引用附注(x) : '').filter(Boolean).join('、') : ''));
   const 制作 = 派.制作待办;
   if (制作 && 制作.物品名) {
     const 制分 = Number(制作.规划分钟) || 0;
-    行.push('「制作」' + 制作.物品名 + (制分 > 0 ? '（规划 ' + 制分 + ' 分钟）' : '')
-      + '：按当下实际条件推进这一段经过，进度未满不得写成已完成。');
+    行.push('「继续制作」' + 制作.物品名 + (制分 > 0 ? '（拟做 ' + 制分 + ' 分钟）' : '')
+      + '：按现场条件交代能否续做及实际用时，进度未满不得写成已完成。');
   }
   const 照片 = 派.照片展示待办;
   if (Array.isArray(照片)) for (const x of 照片) if (x && (x.画面描写 || x.照片ID)) {
@@ -15914,11 +16475,11 @@ function 同步待办注入(顶层) {
     const 待 = 待办提示行(顶层);
     const 果 = 结果提示行(顶层);
     if (!待.length && !果.length) { if (typeof uninjectPrompts === 'function') uninjectPrompts([待办注入ID]); return; }
-    const 段s = ['【优先执行】'];
-    if (待.length) 段s.push('【状态栏请求·待结算】玩家已通过状态栏发起下列操作，视同已授权的行动指令；本轮正文必须逐条写出执行经过（取出、过程、感官），不要结算、不要改动任何变量（结算由变量解析助手完成）：\n'
+    const 段s = [];
+    if (待.length) 段s.push('【状态栏请求】玩家发起了下列操作。按当下情形接续，交代实际经过。\n'
       + 待.map(x => '· ' + x).join('\n')
       + '\n物品已不在=如实写执行失败；被束缚/昏迷/战斗等无法执行=写未能进行（物品保留）；份数不足=只写实际可用份数。');
-    if (果.length) 段s.push('《本轮结算结果·必须衔接进正文》下列结果由脚本判定，正文照此落笔（成功＝已发生，失败／未生效＝按原因衔接；不得否认已发生的结果，也不得重复描写已结算过的操作）：\n'
+    if (果.length) 段s.push('【操作结果】成功项已经发生，未成功项见所列原因。\n'
       + 果.map(x => '· ' + x).join('\n'));
     注([{
       id: 待办注入ID, position: 'in_chat', depth: 1, role: 'system', should_scan: false,
@@ -15982,18 +16543,25 @@ function 修剪已消费日志(顶层, 兜底游标 = 0, 快照 = null) {
 
 // 数值历史：每个数值（健康/能量/水分/精神/架势/体力/感染/周期）的变更记录滚动窗口
 // 宿主=null 时写 顶层._派生.数值历史（主角 40 条）；宿主=重要角色对象 时写其 _派生.数值历史（同伴独立窗口 20 条，与主角完全隔离）
-function 记史(顶层, 对象, 因素, 变化后, 窗口 = 40, 宿主 = null) {
+function 结算记史时刻(顶层, 事件分钟 = null) {
+  const 批 = 当前自然疾病批次;
+  if (!批 || 批.顶层 !== 顶层 || !Number.isFinite(批.起始毫秒)) return 顶层.时间 || '';
+  const 分 = 事件分钟 === null ? 批.总分钟 : Math.min(批.总分钟, Math.max(0, Number(事件分钟) || 0));
+  return 格式化(批.起始毫秒 + 分 * 60000);
+}
+function 记史(顶层, 对象, 因素, 变化后, 窗口 = 40, 宿主 = null, 实际前值 = undefined, 实际时刻 = '') {
   const 析 = 宿主 || 顶层;
   const 派 = 析._派生 || (析._派生 = {});
   if (!Array.isArray(派.数值历史)) 派.数值历史 = [];
   const 后 = Number(变化后) || 0;
-  const 旧 = 派.数值历史.filter(x => x && x.对象 === 对象).map(x => Number(x.变化后)).pop();
+  const 旧 = 实际前值 === undefined ? 派.数值历史.filter(x => x && x.对象 === 对象).map(x => Number(x.变化后)).pop() : Number(实际前值);
   // 首条（该对象此前无历史）无法推算变化量 → null（前端显示「—」）；不得伪造 0（会显示 +0 与实际增长矛盾）
   const 量 = Number.isFinite(旧) ? Math.round((后 - 旧) * 100) / 100 : null;
   const 上条 = 派.数值历史.filter(x => x && x.对象 === 对象).pop();
   if (上条 && 量 === 0) return; // 无变化不记（防前端 +0 噪音）
-  if (上条 && 上条.时间 === (顶层.时间 || '') && Number(上条.变化后) === 后) return; // 同刻同值重复（重roll/多事件）不记
-  派.数值历史.push({ 时间: 顶层.时间 || '', 对象, 因素: 因素 || '', 变化量: 量, 变化后: 后 });
+  const 时间 = 实际时刻 || 顶层.时间 || '';
+  if (上条 && 上条.时间 === 时间 && Number(上条.变化后) === 后) return; // 同刻同值重复（重roll/多事件）不记
+  派.数值历史.push({ 时间, 对象, 因素: 因素 || '', 变化量: 量, 变化后: 后 });
   const 该对象 = 派.数值历史.filter(x => x && x.对象 === 对象);
   if (该对象.length > 窗口) {
     const 溢出 = 该对象.length - 窗口;
@@ -16003,11 +16571,11 @@ function 记史(顶层, 对象, 因素, 变化后, 窗口 = 40, 宿主 = null) {
 }
 // 敌人架势历史：写入 敌人.敌人架势历史（该敌人「架势」滚动窗口 20 条；机制同主角 记史）
 // 因素口径：战斗消耗 / 受击 / 受击（伙伴·名）/ 力竭静滞
-function 记敌史(顶层, e, 因素, 变化后) {
+function 记敌史(顶层, e, 因素, 变化后, 实际前值 = undefined) {
   if (!e) return;
   if (!Array.isArray(e.敌人架势历史)) e.敌人架势历史 = [];
   const 后 = Number(变化后) || 0;
-  const 旧 = e.敌人架势历史.filter(x => x && x.对象 === '架势').map(x => Number(x.变化后)).pop();
+  const 旧 = 实际前值 !== undefined ? Number(实际前值) : e.敌人架势历史.filter(x => x && x.对象 === '架势').map(x => Number(x.变化后)).pop();
   const 量 = Number.isFinite(旧) ? Math.round((后 - 旧) * 100) / 100 : null; // 首条无前值 → null（前端显示「—」），不伪造 0
   const 上条 = e.敌人架势历史.filter(x => x && x.对象 === '架势').pop();
   if (上条 && 量 === 0) return; // 无变化不记（主角 记史 同口径）
@@ -16030,6 +16598,11 @@ function 归一充电位置(v) {
   return '';
 }
 function 充电宝池(主角) { return [...(主角?.装备?.装备槽位 || []), ...背包栏(主角)]; }
+function 查充电设备(主角, 目标) {
+  if (!目标 || 目标 === '手机') return null;
+  return [...asArr(主角?.装备?.装备槽位), ...asArr(主角?.背包?.物品栏)]
+    .find(件 => 件?.物品名 === 目标 && 件.电器专属?.电源类型 === '内置电池') ?? null;
+}
 // 充电宝统一身份：优先物品自身 _实例ID（统一引用）；否则继承既有嵌套 充电宝专属._实例ID（仅当该ID在全部容器内唯一、不与他件冲突）；
 // 都没有→用密码学随机源铸新号并同步写入嵌套字段（旧读口兼容）。冲突一律拒绝冒认、不按内容重新分配（返回 ''）
 function 宝身份(池, 宝, 数据 = null) {
@@ -16157,7 +16730,7 @@ function 处理充电请求(数据) {
     return;
   }
   if (目标 !== '手机') {
-    const 设备 = (主角?.装备?.装备槽位 || []).find(e => e?.物品名 === 目标 && e?.电器专属);
+    const 设备 = 查充电设备(主角, 目标);
     if (!设备) { 记结果(顶层, '充电结果', '目标不存在'); 记日志(顶层, '充电开始', 宝.物品名 || '', null, 目标, '目标不存在'); 派.充电请求 = null; return; }
     if ((Number(设备.电器专属.当前电量) || 0) >= 100) { 记结果(顶层, '充电结果', '目标电量已满'); 记日志(顶层, '充电开始', 宝.物品名 || '', null, 目标, '目标电量已满'); 派.充电请求 = null; return; }
   } else if ((Number(主角.电量) || 0) >= 100) {
@@ -16276,7 +16849,7 @@ function 处理拆分请求(数据) {
 function 记逐项(派, 请求键, 物品名, 数量, 结果, 原因) {
   if (!派 || typeof 派 !== 'object') return;
   if (!Array.isArray(派.逐项回执)) 派.逐项回执 = [];
-  if (派.逐项回执.length >= 50) 派.逐项回执.shift();
+  if (派.逐项回执.length >= 50) 派.逐项回执.splice(0, 派.逐项回执.length - 49);
   派.逐项回执.push({ 请求键: String(请求键 || ''), 物品名: String(物品名 || ''), 数量: Number.isFinite(Number(数量)) ? Number(数量) : null, 结果: String(结果 || ''), 原因: String(原因 || '') });
 }
 // 同轮顺序（候选）：整步结论由逐项事实决定，不再笼统写「成功」
@@ -16560,27 +17133,91 @@ function 处理储藏点请求(数据) {
     派.储藏点请求 = null;
   }
 }
-// 赠予请求：主角背包物品赠予 角色.重要角色[同伴名]（移入其 角色背包.物品栏）
+function 交接方名(请求) {
+  const 名 = 值 => typeof 值 === 'string' ? 值.trim() : '';
+  return { 交出: 名(请求?.交出方), 接收: 名(请求?.接收方) };
+}
+function 交接归属(数据, 名) {
+  if (名 === '主角') return { 对象: 数据?.主角, 背包键: '背包', 装备键: '装备' };
+  const 角色表 = 数据?.角色?.重要角色 || {};
+  return { 对象: Object.hasOwn(角色表, 名) ? 角色表[名] : null, 背包键: '角色背包', 装备键: '角色装备' };
+}
+function 交接来源栏(数据, 名) {
+  const 归属 = 交接归属(数据, 名);
+  return asArr(归属.对象?.[归属.背包键]?.物品栏);
+}
+function 交接选择族(名) { return '赠予请求|' + JSON.stringify(名); }
+function 仅同步赠予回执(真, 副) {
+  const 真顶 = 真.顶层 || (真.顶层 = {}), 副顶 = 副?.顶层 || {};
+  const 真派 = 真顶._派生 || (真顶._派生 = {}), 副派 = 副顶._派生 || {};
+  // 失败副本不得覆盖主角/同伴库存；只提交结果、逐项回执、结果身份、日志和请求清理。
+  for (const k of ['赠予结果', '逐项回执', '结果回执ID', '物品操作日志', '日志序号']) {
+    if (Object.prototype.hasOwnProperty.call(副派, k)) 真派[k] = 克隆(副派[k]);
+  }
+  真派.赠予请求 = null;
+}
+function 克隆赠予冻结引用(源数据, 副本) {
+  if (!同轮冻结选择) return null;
+  const 表 = new Map(同轮冻结选择);
+  for (const [键, 冻] of 同轮冻结选择) {
+    if (!冻?.交出方 || !冻.件) continue;
+    const 下标 = 交接来源栏(源数据, 冻.交出方).indexOf(冻.件);
+    const 对应 = 下标 >= 0 ? 交接来源栏(副本, 冻.交出方)[下标] : null;
+    表.set(键, { ...冻, 件: 对应 || 冻.件 });
+  }
+  return 表;
+}
 function 处理赠予请求(数据) {
+  const 请求 = 数据?.顶层?._派生?.赠予请求;
+  if (!请求 || typeof 请求 !== 'object') return;
+  const { 交出, 接收 } = 交接方名(请求);
+  let 副本;
+  try { 副本 = 克隆(数据) || {}; } catch (e) { throw new Error('赠予请求副本克隆失败：' + String((e && e.message) || e)); }
+  const 原件 = new Map();
+  for (const 名 of [交出, 接收]) {
+    const 副栏 = 交接来源栏(副本, 名);
+    交接来源栏(数据, 名).forEach((件, i) => 原件.set(副栏[i], 件));
+  }
+  const 跟随 = 跟随同行装备副本(数据, 副本, 接收);
+  const 外层冻结 = 同轮冻结选择;
+  同轮冻结选择 = 克隆赠予冻结引用(数据, 副本);
+  try { 处理赠予请求_本(副本); } finally { 同轮冻结选择 = 外层冻结; }
+  if (副本?.顶层?._派生?.赠予结果 === '成功') {
+    for (const 名 of [交出, 接收]) {
+      const 真 = 交接归属(数据, 名), 副 = 交接归属(副本, 名);
+      const 包 = 真.对象[真.背包键] || (真.对象[真.背包键] = {});
+      包.物品栏 = 副.对象[副.背包键].物品栏.map(件 => 就地同步(原件.get(件), 件));
+      if (Array.isArray(副.对象.角色目击物品))
+        真.对象.角色目击物品 = 就地同步(真.对象.角色目击物品, 副.对象.角色目击物品);
+    }
+    跟随();
+  }
+  仅同步赠予回执(数据, 副本);
+}
+function 处理赠予请求_本(数据) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
-  const 主角 = 数据.主角 || (数据.主角 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 请求 = 派.赠予请求;
   if (!请求 || typeof 请求 !== 'object') return;
-  const 同伴名 = 请求.同伴名;
-  const 同伴 = 数据.角色?.重要角色?.[同伴名];
+  const { 交出, 接收 } = 交接方名(请求);
+  const 来源 = 交接归属(数据, 交出), 去向 = 交接归属(数据, 接收);
+  const 日志目标 = 交出 + ' → ' + 接收;
   const 列表 = Array.isArray(请求.物品) ? 请求.物品 : [];
   const 失败 = (原因, r = null) => {
     记结果(顶层, '赠予结果', 原因 + '（整笔未执行）');
-    记日志(顶层, '赠予', r?.物品名 || '', r ? Number(r.数量) || 0 : null, 同伴名, 原因);
+    记日志(顶层, '赠予', r?.物品名 || '', r ? Number(r.数量) || 0 : null, 日志目标, 原因);
     记逐项(派, '赠予请求', r?.物品名 || '', r ? Number(r.数量) || 0 : null, '失败', 原因);
     记未执行(派, '赠予请求', 列表, r, r?.物品名); // 原机制：任一预检项失败即整笔不执行，其余项按「未执行」登记
     派.赠予请求 = null;
   };
-  if (!同伴) { 失败('同伴不存在'); return; }
+  if (!交出 || !接收 || 交出 === 接收) { 失败('交接双方无效'); return; }
+  if (!来源.对象 || !去向.对象) { 失败('交接角色不存在'); return; }
   if (!列表.length) { 失败('物品不存在'); return; }
-  if (同伴.角色背包 != null && (typeof 同伴.角色背包 !== 'object' || Array.isArray(同伴.角色背包))) { 失败('目标背包格式异常'); return; }
-  if (同伴.角色背包?.物品栏 != null && !Array.isArray(同伴.角色背包.物品栏)) { 失败('目标背包格式异常'); return; } // 旧字典/异常格式不静默重置（防同伴已有物品丢失）
+  for (const [归属, 文] of [[来源, '来源背包格式异常'], [去向, '目标背包格式异常']]) {
+    const 包 = 归属.对象[归属.背包键];
+    if (包 != null && (!是普通对象(包) || (包.物品栏 != null && !Array.isArray(包.物品栏)))) { 失败(文); return; }
+  }
+  const 出包 = { 背包: 来源.对象[来源.背包键], 装备: 来源.对象[来源.装备键] };
   // 先整体预演校验：数量正整数、序号精确条目、按名聚合足量、FIFO 不连坐半成品、同名不得混用序号/按名
   const 序号名 = new Set(), 名名 = new Set();
   const 按名需 = new Map(), 按序号需 = new Map(), 按ID需 = new Map(), 序号引用 = new Map();
@@ -16592,7 +17229,7 @@ function 处理赠予请求(数据) {
     if (判引.种类 === '非法') { 失败('实例ID非法（只接受字符串或null）', r); return; }
     if (判引.种类 === '身份') {
       // 带实例ID：只按身份在背包内唯一定位（0/多命中、名称不符一律明确失败，不回落序号/按名）
-      const 位 = 按身份在候选(背包候选(主角), r.物品名, 判引.值);
+      const 位 = 按身份在候选(背包候选(出包), r.物品名, 判引.值);
       if (位.状态 !== '命中') { 失败(引用失败文(位.状态), r); return; }
       if (位.件.制作专属) { 失败('制作中物品不可赠予', r); return; }
       const 可I = 位.件.是否堆叠 ? (Number(位.件.物品数量) || 0) : 1;
@@ -16619,7 +17256,7 @@ function 处理赠予请求(数据) {
   }
   for (const [键, 需] of 按序号需) {
     const at = 键.lastIndexOf('@'), n = 键.slice(0, at), idx = 键.slice(at + 1);
-    const 解 = 解析序号选择(主角, '赠予请求', n, Number(idx));
+    const 解 = 解析序号选择(出包, 交接选择族(交出), n, Number(idx));
     if (解.状态 === '捕获缺失') { 失败('定位已过期（捕获时该序号无此物品）', { 物品名: n, 数量: 需 }); return; }
     if (解.状态 === '已离开背包') { 失败('定位已过期（物品已离开背包）', { 物品名: n, 数量: 需 }); return; }
     const it = 解.件;
@@ -16632,18 +17269,48 @@ function 处理赠予请求(数据) {
   const 超额 = 精确转移超额(序号引用, 按ID需, 按序号需);
   if (超额) { 失败('数量不足', 超额); return; }
   for (const [n, 需] of 按名需) {
-    const 找到 = 找物品(主角, n);
+    const 找到 = 找物品(出包, n);
     if (!找到.物品) { 失败('物品不存在', { 物品名: n, 数量: 需 }); return; }
     if (找到.位置 !== '背包') { 失败('已装备物品请先卸下', { 物品名: n, 数量: 需 }); return; }
-    const 预演 = 背包按名预演(主角, n, 需); // 一次全扫替代 背包持有数量+背包FIFO触及半成品
+    const 预演 = 背包按名预演(出包, n, 需); // 一次全扫替代 背包持有数量+背包FIFO触及半成品
     if (预演.总数 < 需) { 失败('数量不足', { 物品名: n, 数量: 需 - (预演.总数 || 0) }); return; }
     if (预演.触半成品) { 失败('制作中物品不可赠予', { 物品名: n, 数量: 需 }); return; }
   }
-  同伴.角色背包 = 同伴.角色背包 || {};
-  const 栏 = Array.isArray(同伴.角色背包.物品栏) ? 同伴.角色背包.物品栏 : (同伴.角色背包.物品栏 = []);
+  const 入包 = 去向.对象[去向.背包键] || (去向.对象[去向.背包键] = {});
+  const 栏 = 入包.物品栏 || (入包.物品栏 = []);
+  const 目击 = 去向.对象.角色目击物品;
+  const 原持有名称 = new Set(宿主点选候选({ 背包: 入包, 装备: 去向.对象[去向.装备键] }).map(x => x.it.物品名));
+  const 已目击名称 = new Set(asArr(目击).map(x => x?.物品名));
+  const 交付 = new Map();
+  const 已赠逐项 = [];
+  const 交付物品 = (件, 数量) => {
+    // 明确交接的有身份物品独立落位，后面的归还或使用仍可按原实例定位。
+    const 保留身份 = 件身份(件);
+    const 落位 = 保留身份 ? 件 : 栏插入(栏, 件, 数量);
+    if (保留身份) {
+      if (件.是否堆叠) 件._独立堆叠 = true;
+      栏.push(件);
+    }
+    const 按名 = 交付.get(件.物品名) || new Map();
+    按名.set(落位, (按名.get(落位) || 0) + 数量);
+    交付.set(件.物品名, 按名);
+    已赠逐项.push({ 物品名: 件.物品名, 数量 });
+  };
+  const 来源目击 = 来源.对象.角色目击物品;
+  const 耗尽目击 = new Set();
+  const 记出库 = (件, 数量) => {
+    const 身份 = 件身份(件);
+    const 名称唯一 = 宿主点选候选(出包).filter(x => x.it.物品名 === 件.物品名).length === 1;
+    for (const 观察 of asArr(来源目击)) {
+      if (观察?.置信度 !== '确认' || 观察.物品名 !== 件.物品名) continue;
+      if (观察.实例ID ? 观察.实例ID !== 身份 : !名称唯一) continue;
+      观察.数量 = Math.max(0, (Number(观察.数量) || 0) - 数量);
+      if (观察.数量 === 0) 耗尽目击.add(观察);
+    }
+  };
   let 总数量 = 0;
   const 占集 = 已占身份集(数据);
-  const 背包 = 背包栏(主角); // 循环外只取一次（背包栏每次调用会做数组校验）
+  const 背包 = 背包栏(出包); // 循环外只取一次（背包栏每次调用会做数组校验）
   for (const r of 列表) {
     const 数 = Math.floor(Number(r.数量) || 0);
     let 剩 = 数;
@@ -16658,9 +17325,10 @@ function 处理赠予请求(数据) {
       // 部分赠予＝复制出新件（铸新身份，源保留身份）；整件赠予＝移动（原身份随件走）
       if (取 < 现件) { const 新ID = 铸身份令牌(占集); if (!新ID) { 失败('身份源不可用', r); return; } 件._实例ID = 新ID; if (件独立(it)) 件._独立堆叠 = true; }
       件.物品数量 = 取; 件.是否装备 = false; 件.装备槽位 = null;
-      栏插入(栏, 件, 取);
-      移除物品(主角, r.物品名, it, '背包', null, 取);
-      剩 -= 取; 总数量 += 取; 记逐项(派, '赠予请求', r.物品名, 取, '成功', '');
+      交付物品(件, 取);
+      记出库(it, 取);
+      移除物品(出包, r.物品名, it, '背包', null, 取);
+      剩 -= 取; 总数量 += 取;
     } else {
       for (let i = 0; i < 背包.length && 剩 > 0; i++) {
         const it = 背包[i];
@@ -16672,16 +17340,33 @@ function 处理赠予请求(数据) {
         // 按名FIFO的部分转移同样是复制出新件：源带身份时新件必须铸新号（防两件同ID造成身份重复）
         if (取 < 现 && 件身份(it)) { const 新ID = 铸身份令牌(占集); if (!新ID) { 失败('身份源不可用', r); return; } 件._实例ID = 新ID; if (件独立(it)) 件._独立堆叠 = true; }
         件.物品数量 = 取; 件.是否装备 = false; 件.装备槽位 = null;
-        栏插入(栏, 件, 取);
-        移除物品(主角, r.物品名, it, '背包', null, 取);
-        剩 -= 取; 总数量 += 取; 记逐项(派, '赠予请求', r.物品名, 取, '成功', '');
+        交付物品(件, 取);
+        记出库(it, 取);
+        移除物品(出包, r.物品名, it, '背包', null, 取);
+        剩 -= 取; 总数量 += 取;
         i--; // 移除后数组收缩：下一同名字条落到当前下标，防漏赠却报成功
       }
     }
   }
+  if (Array.isArray(来源目击)) {
+    for (let i = 来源目击.length - 1; i >= 0; i--) {
+      if (耗尽目击.has(来源目击[i])) 来源目击.splice(i, 1);
+    }
+  }
+  for (const { 物品名, 数量 } of 已赠逐项) 记逐项(派, '赠予请求', 物品名, 数量, '成功', '');
+  if (Array.isArray(目击)) for (const [物品名, 条目] of 交付) {
+    // 目击表按名取证；已有同名实物或旧观察时，无法把新交付绑定到唯一的一项。
+    if (原持有名称.has(物品名) || 已目击名称.has(物品名) || 条目.size !== 1) continue;
+    const [件, 数量] = 条目.entries().next().value;
+    目击.push({
+      物品名, 数量, ...(件身份(件) ? { 实例ID: 件身份(件) } : {}), 外观与状态: [件.物品描述, 件.物品状态].filter(Boolean).join('；'),
+      得知场景: String(顶层.地点 || ''), 得知时间: String(顶层.时间 || ''),
+      来源: '目击', 置信度: '确认',
+    });
+  }
   记结果(顶层, '赠予结果', 终局结果(派, '赠予请求'));
     逐项收尾对账(派, '赠予请求', 列表, ''); // 提交期若中断（异常侧在 处理操作序列 补记）按实际前缀与未执行尾部如实反馈
-  记日志(顶层, '赠予', 列表[0]?.物品名 || '', 总数量, 同伴名, '成功');
+  记日志(顶层, '赠予', 列表[0]?.物品名 || '', 总数量, 日志目标, '成功');
   派.赠予请求 = null;
 }
 // 设备开关请求：开启/关闭耗能设备、更换电池
@@ -16766,7 +17451,7 @@ function 合并使用待办(数据) {
 function 消费使用待办(数据, 操作, 物品名, 数量, 部位, 归属键串, 实例ID = undefined) {
   const 派 = 数据.顶层?._派生;
   // 点选引用：带实例ID的请求只与同ID待办配对（旧无ID请求照旧只消费无ID待办），绝不跨身份错清
-  const 现请求 = (派 && 派.使用请求 && typeof 派.使用请求 === 'object') ? 派.使用请求 : ((派 && 派.饮食请求 && typeof 派.饮食请求 === 'object') ? 派.饮食请求 : null);
+  const 现请求 = 操作 === '食用' ? 派?.饮食请求 : 派?.使用请求;
   const 请求ID = (实例ID === undefined) ? (现请求 ? 现请求.实例ID : null) : 实例ID;
   const 判I = 引用类型判定(请求ID);
   const 按ID = 判I.种类 === '身份';
@@ -16808,7 +17493,9 @@ function 解析使用归属(数据, 原名) {
   if (路人[名]) 命中.push({ 表: '路人角色', 对象: 路人[名] });
   if (!命中.length) return { 失败: '角色未找到：' + 名 };
   if (命中.length > 1) return { 失败: '角色同名歧义（重要角色与路人角色 各有一名「' + 名 + '」）：' + 名 };
-  return { 类型: '角色', 名: 名, 对象: 命中[0].对象, 表: 命中[0].表 };
+  const { 对象, 表 } = 命中[0];
+  const 同行 = 表 === '重要角色' && asArr(数据.主角?.同行栏).includes(名);
+  return { 类型: '角色', 名, 对象, 表, 同行 };
 }
 // 持有容器：主角=其背包/装备；同伴=其 角色背包/角色装备（查找/扣减沿用主角同一套公式，只换宿主）
 function 归属持有宿主(归属) {
@@ -16822,29 +17509,23 @@ function 归属持有宿主(归属) {
 // 目标疾病集合：与状态栏「目击读」同口径三态——未建立视图→全可见；该项未目击/值非法→不可见；已目击→用快照值
 function 目标疾病集(归属) {
   const r = 归属.对象 || {};
-  if (归属.类型 === '主角') return (r.疾病 && typeof r.疾病 === 'object') ? r.疾病 : {};
-  const 击 = r.角色状态目击;
-  if (!击 || typeof 击 !== 'object' || Array.isArray(击) || Object.keys(击).length === 0) return (r.角色疾病 && typeof r.角色疾病 === 'object') ? r.角色疾病 : {};
-  const 项 = 击['疾病'];
-  if (项 === null || 项 === undefined) return {};
-  let 值 = 项;
-  if (typeof 项 === 'object' && !Array.isArray(项)) 值 = 项.值;
-  if (值 === null || 值 === undefined || (typeof 值 === 'string' && 值.trim() === '')) return {};
-  return (typeof 值 === 'object' && !Array.isArray(值)) ? 值 : {};
+  if (归属.类型 === '主角') return r.疾病 || {};
+  const 真 = r.角色疾病 || {};
+  if (归属.同行) return 真;
+  const 项 = r.角色状态目击?.疾病;
+  if (项?.置信度 !== '确认' || !项.值 || typeof 项.值 !== 'object') return {};
+  return Object.fromEntries(Object.entries(项.值).flatMap(([键, 已知])=>{
+    const 匹配 = 已知疾病身份(真, 键, 已知);
+    return 匹配 ? [[匹配.键, 匹配.病]] : [];
+  }));
 }
-// 同伴持有的可访问性证明：只认 角色目击物品 中 来源=目击 且 置信度=确认 的同名条目数量（表整体缺失=旧快照兼容视为全可见）
-// 判据只用目击投影与本次请求、不读真实条目：未目击/目击不足/真实不存在/次数型与数量型的失败文案完全一致，不泄露未目击背包
-function 目击可证(角色对象, 药名, 需件数) {
-  const 表 = (角色对象 && Array.isArray(角色对象.角色目击物品)) ? 角色对象.角色目击物品 : null;
-  if (!表) return { 可证: true };
-  let 计 = 0;
-  for (const x of 表) {
-    if (!x || String(x.物品名 == null ? '' : x.物品名).trim() !== 药名) continue;
-    if (String(x.来源 == null ? '' : x.来源).trim() !== '目击') continue;
-    if (String(x.置信度 == null ? '' : x.置信度).trim() !== '确认') continue;
-    计 += Math.max(0, Number(x.数量) || 0);
-  }
-  return 计 >= Math.max(1, Math.floor(Number(需件数) || 1)) ? { 可证: true } : { 可证: false };
+function 已知同伴物品候选(角色对象, 药名) {
+  const 表 = 角色对象?.角色目击物品;
+  const 已知 = asArr(表).filter(x=>x?.物品名 === 药名 && x.置信度 === '确认');
+  if (!已知.length) return [];
+  const 容器 = 归属持有宿主({ 类型:'角色', 对象:角色对象 }).容器;
+  const 同名 = 宿主点选候选(容器).filter(x=>x.it?.物品名===药名);
+  return 同名.filter(({it})=>已知.some(x=>x.实例ID ? x.实例ID === 件身份(it) : 同名.length === 1));
 }
 function 使用结果文(基文, 归属文) {
   if (!归属文) return 基文;
@@ -16852,11 +17533,11 @@ function 使用结果文(基文, 归属文) {
 }
 function 已知疾病身份(真, 视图键, 观察) {
   if (!观察 || typeof 观察 !== 'object' || Array.isArray(观察)) return null;
-  const 键 = String(观察._疾病ID || 视图键 || '');
+  const 键 = typeof 观察._疾病ID === 'string' && 观察._疾病ID ? 观察._疾病ID : 视图键;
   const d = Object.prototype.hasOwnProperty.call(真, 键) ? 真[键] : null;
   if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
-  const 时 = String(观察.获得时间 || '').trim();
-  if (!时 || 时 !== String(d.获得时间 || '').trim()) return null;
+  const 时 = 观察.获得时间;
+  if (时 ? 时 !== d.获得时间 : 键 !== 视图键) return null;
   if (观察.疾病名 !== d.疾病名 || 观察.部位 !== d.部位) return null;
   return { 键, 病: d };
 }
@@ -16869,7 +17550,7 @@ function 绑定真实疾病(归属, 观察) {
     for (const [键, d] of Object.entries(值)) {
       if (d !== 观察) continue;
       const 绑定 = 已知疾病身份(真, 键, d);
-      if (绑定 && 绑定.病.状态 === '未治愈') return 绑定;
+      if (绑定 && ['未治愈', '抑制中'].includes(绑定.病.状态)) return 绑定;
     }
   }
   return { 失败: '目标疾病身份无法确认或已治愈' };
@@ -16883,12 +17564,45 @@ function 同步已知疾病(r, 痊愈 = null) {
     if (绑定) {
       观察._疾病ID = 绑定.键;
       for (const 字段 of ['治愈剩余时间', '状态', '治愈方式']) 观察[字段] = 绑定.病[字段];
-    } else if (痊愈 && 已知疾病身份(痊愈, 键, 观察)) delete 值[键];
+      if (绑定.病.病情恶化明细) 观察.危急度 = 绑定.病.危急度;
+    } else if (痊愈 && 已知疾病身份(痊愈, 键, 观察)) Object.assign(观察, {状态:'已治愈',治愈剩余时间:0});
   }
 }
 function 同步目击快照(归属, 键, 观察) {
   if (归属.类型 === '主角' || !键) return;
   同步已知疾病(归属.对象);
+}
+function 处理用掉物品(数据, 请求) {
+  const 顶 = 数据.顶层, 派 = 顶._派生;
+  const 名 = 请求.物品名, 数量 = Number(请求.数量 ?? 1);
+  const 归属 = 解析使用归属(数据, 请求.药品持有者 || '主角');
+  const 完成 = 结果 => {
+    const 文 = 使用结果文(结果, 归属.类型 === '角色' ? '持有者：' + 归属.名 : '');
+    记结果(顶, '使用结果', 文);
+    记日志(顶, '使用', 名, 数量, 请求.部位 || null, 文);
+    派.使用请求 = null;
+  };
+  if (归属.失败) return 完成(归属.失败);
+  if (!Number.isSafeInteger(数量) || 数量 <= 0) return 完成('数量非法');
+  const { 容器 } = 归属持有宿主(归属);
+  const 按次 = it => !it.制作专属 && (it.药物专属?.使用次数 != null || it.可使用次数 != null);
+  const 可选 = 宿主点选候选(容器).filter(x => x.位置 === '背包' || 按次(x.it));
+  const 点 = 解析点选行(容器, '使用请求', 请求, 可选, null, '', false);
+  if (点.精确 && 点.状态 !== '命中') return 完成(引用失败文(点.状态));
+  const 来源 = (点.精确 ? [点.件] : 可选.map(x => x.it).filter(it => it.物品名 === 名))
+    .filter(it => !it.制作专属);
+  if (来源.some(按次)) return '按次使用';
+  const 可取 = it => it.是否堆叠 ? Math.max(0, Number(it.物品数量) || 0) : 1;
+  if (来源.reduce((和, it) => 和 + 可取(it), 0) < 数量) return 完成('物品不存在或数量不足');
+  let 余 = 数量;
+  for (const it of 来源) {
+    if (余 <= 0) break;
+    const 取 = Math.min(余, 可取(it));
+    if (取 > 0) 移除物品(容器, 名, it, '背包', null, 取);
+    余 -= 取;
+  }
+  消费使用待办(数据, '使用', 名, 数量, 请求.部位, 待办归属键(请求), 请求.实例ID);
+  完成('成功');
 }
 function 处理使用请求(数据) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
@@ -16896,6 +17610,7 @@ function 处理使用请求(数据) {
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 请求 = 派.使用请求;
   if (!请求 || typeof 请求 !== 'object') return;
+  if (请求.用掉 === true && 处理用掉物品(数据, 请求) !== '按次使用') return;
   const 请求量 = Math.max(1, Math.floor(Number(请求.数量) || 1));
   // —— 归属解析（先于一切副作用）——
   let 目标归属 = { 类型: '主角', 名: 主角归属名, 对象: 主角 };
@@ -16923,9 +17638,10 @@ function 处理使用请求(数据) {
   const 归属键串 = 归一归属名(目标归属.名) + '\u0000' + 归一归属名(持有归属.名);
   // 同伴持有：可访问性证明必须先于任何真实容器读取（只凭目击投影 + 本次请求）——
   // 未获证时「真实存在/不存在/次数型/数量型」的失败文案与副作用完全一致，不泄露未目击背包，也不先建空容器再失败
-  if (持有归属.类型 !== '主角') {
-    const 证 = 目击可证(持有归属.对象, 请求.物品名, 请求量);
-    if (!证.可证) {
+  const 同伴候选 = 持有归属.类型 === '主角' ? null : 已知同伴物品候选(持有归属.对象, 请求.物品名);
+  if (同伴候选) {
+    const 可用数量 = 同伴候选.reduce((和, {it})=>和+Math.max(0, Number(it.药物专属?.使用次数 ?? it.可使用次数 ?? it.物品数量)||0),0);
+    if (可用数量 < 请求量) {
       const 文 = 使用结果文('同伴背包的该药品未被目击或数量不足（无法证明可用）', 归属文);
       记结果(顶层, '使用结果', 文);
       记日志(顶层, '使用', 请求.物品名, 请求量, (请求.部位 || null), 文);
@@ -16938,14 +17654,17 @@ function 处理使用请求(数据) {
   // 可选中：同名多条里首个「无效果/无药/无次数」的条目不得遮挡后面的可生效条目
   // （判据与下方 无可生效效果 出口同源；同名多条都可生效时仍取最先者，次序不变）
   const 能生效 = (it) => (Array.isArray(it.状态效果专属) && it.状态效果专属.length > 0) || it.可使用次数 != null || !!it.药物专属;
-  const 点用 = 解析点选行(主角, '使用请求', 请求, 宿主点选候选(命中宿主), null, '', false);
+  const 点用 = 解析点选行(主角, '使用请求', 请求, 同伴候选 ?? 宿主点选候选(命中宿主), null, '', false);
   if (点用.精确 && 点用.状态 !== '命中') {
     const 文0 = 使用结果文(引用失败文(点用.状态), 归属文);
     记结果(顶层, '使用结果', 文0); 记日志(顶层, '使用', 请求.物品名, 请求量, (请求.部位 || null), 文0);
     消费使用待办(数据, '使用', 请求.物品名, 请求量, (请求.部位 || null), 归属键串, 请求.实例ID);
     派.使用请求 = null; return;
   }
-  const 找到 = 点用.精确 ? { 物品: 点用.件, 位置: 点用.位置, 槽位: 点用.槽位 } : 找物品可选中(命中宿主, 请求.物品名, 能生效);
+  const 同伴药 = 同伴候选?.find(x=>能生效(x.it)) ?? 同伴候选?.[0];
+  const 找到 = 点用.精确 ? { 物品: 点用.件, 位置: 点用.位置, 槽位: 点用.槽位 }
+    : 同伴药 ? { 物品: 同伴药.it, 位置: 同伴药.位置, 槽位: 同伴药.槽位 }
+      : 找物品可选中(命中宿主, 请求.物品名, 能生效);
   const 物品 = 找到.物品;
   if (!物品) { const 文 = 使用结果文('物品不存在', 归属文); 记结果(顶层, '使用结果', 文); 记日志(顶层, '使用', 请求.物品名, 请求量, (请求.部位 || null), 文); 消费使用待办(数据, '使用', 请求.物品名, 请求量, (请求.部位 || null), 归属键串); 派.使用请求 = null; return; }
   const 效果列表 = 物品.状态效果专属 || [];
@@ -17000,12 +17719,15 @@ function 处理使用请求(数据) {
   应用物品效果(效果宿主, 物品.物品名 || '', 效果列表, 效果状态键, 目标归属.类型 !== '主角');
   if (药) {
     const 剩 = 药次数 - 数量;
-    if (药.使用次数 != null) 药.使用次数 = 剩;
-    else if (次数 != null) 物品.可使用次数 = 剩;
     if (剩 <= 0) 移除物品(命中宿主, 请求.物品名, 物品, 找到.位置, 找到.槽位);
+    else {
+      if (药.使用次数 != null) 药.使用次数 = 剩;
+      if (次数 != null) 物品.可使用次数 = 剩;
+    }
   } else if (次数 != null) {
-    物品.可使用次数 = (Number(次数) || 0) - 数量; // 次数型消耗：独立于堆叠数量（同一物品名多条时取命中条目，其余不动）
-    if ((Number(物品.可使用次数) || 0) <= 0) 移除物品(命中宿主, 请求.物品名, 物品, 找到.位置, 找到.槽位);
+    const 剩 = Number(次数) - 数量;
+    if (剩 <= 0) 移除物品(命中宿主, 请求.物品名, 物品, 找到.位置, 找到.槽位);
+    else 物品.可使用次数 = 剩;
   } else {
     // 效果型消耗：先精确扣减「效果来源条目」（物品即效果来源），余量再走 背包 FIFO + 槽位
     // （未发生遮挡时物品即首个同名条目，扣减分布与按名 FIFO 逐条一致）
@@ -17033,6 +17755,9 @@ function 处理使用请求(数据) {
   if (药) {
     if (药观察) {
       if (药.治疗方式 === '暂时抑制') {
+        const 真病 = 药绑定.病;
+        抑制疾病(真病);
+        同步目击快照(目标归属, 药绑定.键, 药观察);
         记结果(顶层, '使用结果', 使用结果文('成功（暂时抑制）', 归属文));
         记日志(顶层, '使用', 请求.物品名, 数量, 日志目标, '成功（暂时抑制）');
       } else {
@@ -17073,7 +17798,7 @@ function 部位药物匹配(主角, 部位, 适用) {
     return 目标 === 疾病部位;
   };
   for (const d of Object.values(主角.疾病)) {
-    if (!d || d.状态 === '治愈中') continue;
+    if (!d || !['未治愈', '抑制中'].includes(d.状态)) continue;
     const d部 = String(d.部位 || '');
     if (!命中(部位, d部)) continue; // 指定部位只治该部位（全身病可被任一部位用药命中）
     const 疾病名 = String(d.疾病名 || '');
@@ -17081,70 +17806,201 @@ function 部位药物匹配(主角, 部位, 适用) {
   }
   return null;
 }
-// 制作环境满足：null=无条件；光/水/火三类可机械校验（同时要求时全部满足才通过）；其他=叙事条件不机械拦截
-function 制作环境满足(数据, 所需环境, 所需设施) {
-  return 结构化制作环境判定(数据, 所需环境, 所需设施) === '';
+const 本轮确认制作 = new WeakMap();
+const 本轮明确停工 = new WeakSet();
+const 本轮半成品完工 = new WeakMap();
+
+function 叙事制作请求(事件, 键, 请求) {
+  if (!请求 || !事件) return false;
+  if (事件.叙事制作输入) return 事件.叙事制作输入.some(输入 => 输入.路径.length === 3
+    && 输入.路径[0] === '顶层' && 输入.路径[1] === '_派生' && 输入.路径[2] === 键);
+  return Array.isArray(事件.动作时点) && !_.isEqual(请求, 事件.旧数据?.顶层?._派生?.[键]);
 }
-// 制作工具满足：所需工具任一持有（装备槽/服装槽/背包物品名匹配）
-function 制作工具满足(主角, 所需工具) {
-  if (!所需工具?.length) return true;
-  const 池 = [...(主角?.装备?.装备槽位 || []), ...Object.values(主角?.装备?.服装槽位 || {}), ...背包栏(主角)];
-  return 所需工具.some(t => 池.some(it => it && it.物品名 === t));
+
+function 取制作半成品(栏, 名) {
+  const 匹配 = 栏.filter(it => it?.制作专属 && it.物品名 === 名);
+  return { 半成品: 匹配.length === 1 ? 匹配[0] : null, 歧义: 匹配.length > 1 };
 }
-// 工具推断：解析助手未提供 所需工具 时，冷代码按材料/目标物品内置规则推断候选工具（支持"任一持有"匹配）
-function 推断制作工具(材料, 目标定义) {
-  const 文 = [].concat(材料.map(m => m?.物品名 || ''), [目标定义?.物品名 || '', JSON.stringify(目标定义 || {})]).join(' ');
-  const 规则 = [
-    [/布|棉|皮|衣|缝|针/, ['针线盒', '针', '线', '剪刀']],
-    [/木|柴|枝|竹/, ['斧', '锯', '刀']],
-    [/石|砖|泥/, ['铲', '镐']],
-    [/金属|铁|铜|钢|铝|铅/, ['锤', '钳', '锉', '锻造台']],
-    [/食|肉|鱼|菜|米|面|蛋|菌|果/, ['刀', '锅', '厨刀']],
-  ];
-  const 工具集 = [];
-  for (const [re, 工具] of 规则) if (re.test(文)) 工具集.push(...工具);
-  return 工具集;
+
+function 制作推进目标(栏, 延续目标 = null) {
+  const 半成品 = 栏.filter(it => it?.制作专属);
+  const 可用 = it => !it.制作专属.手动暂停 && !本轮明确停工.has(it);
+  if (延续目标 && 半成品.includes(延续目标) && 可用(延续目标)) return 延续目标;
+  return 半成品.find(it => it.制作专属.是否在制作 === true && 可用(it)) ?? null;
 }
-// 制作标记请求：状态栏选中半成品标记"正在制作"（开始计时）/取消（暂停）；同一时间仅一个在制作
-function 处理制作标记请求(数据) {
+
+function 制作推进条件(数据, 目标, 轮末 = false) {
+  const 状态 = 制作条件状态(数据, 目标.制作专属);
+  const 已确认缺口 = 轮末 ? null : 本轮确认制作.get(目标);
+  if (!已确认缺口) return 状态;
+  const 缺口 = 状态.缺口.filter(因 => !已确认缺口.has(因));
+  return { 缺口, 缺火: 状态.缺火 && 缺口.some(因 => 因.startsWith('缺少环境：')) };
+}
+
+function 处理制作标记请求(数据, 叙事 = false) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 主角 = 数据.主角 || (数据.主角 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 请求 = 派.制作标记请求;
   if (!请求 || typeof 请求 !== 'object') return;
+  派.制作标记请求 = null;
+  const 回执 = (失败原因 = null) => 记结果(顶层, '制作结果', { 成功: !失败原因, 物品名: 请求.物品名, 失败原因 });
   const 物品栏 = 背包栏(主角);
-  // 引用优先：必须命中「半成品」条目（同名普通物品在前时按名取首个会恒失败 → 标记/取消落到普通物品上）
-  const 半成品 = 物品栏.find(it => it && it.物品名 === 请求.物品名 && it.制作专属);
-  if (!半成品) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.物品名, 失败原因: '无半成品' }); 派.制作标记请求 = null; return; }
+  const { 半成品, 歧义 } = 取制作半成品(物品栏, 请求.物品名);
+  if (!半成品) { 回执(歧义 ? '半成品名称不唯一' : '无半成品'); return; }
+  if (typeof 请求.在制作 !== 'boolean') { 回执('制作状态不明确'); return; }
+  if (叙事 && 派.制作待办?.物品名 === 请求.物品名) 派.制作待办 = null;
+  const 制 = 半成品.制作专属;
   if (请求.在制作) {
-    const 其他 = 物品栏.some(it => it?.制作专属 && it !== 半成品 && it.制作专属.是否在制作 === true);
-    if (其他) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.物品名, 失败原因: '已有物品在制作' }); 派.制作标记请求 = null; return; } // 同一时间仅一个在制作
-    半成品.制作专属.是否在制作 = true;
-    半成品.制作专属.手动暂停 = false; // 重新标记=清除显式暂停
-    // 状态栏标记开始：自动把"制作"追加进行动标签（保证冷代码时间门控推进）；暂停不自动移除（交叙事 AI 处理行动收尾）
-    const 标签 = Array.isArray(顶层.行动标签) ? 顶层.行动标签 : [];
+    const 其他 = 物品栏.filter(it => it?.制作专属?.是否在制作 === true && it !== 半成品);
+    if (!叙事 && 其他.length) { 回执('已有物品在制作'); return; }
+    const 工具对应 = 请求.工具对应 ? { ...制.工具对应, ...请求.工具对应 } : 制.工具对应;
+    const 缺口 = 制作条件状态(数据, 制, 工具对应).缺口;
+    if (!叙事 && 缺口.length) { 回执(缺口[0]); return; }
+    if (叙事) {
+      本轮确认制作.set(半成品, new Set(缺口));
+      for (const it of 其他) {
+        it.制作专属.是否在制作 = false;
+        本轮确认制作.delete(it);
+        本轮明确停工.add(it);
+      }
+    }
+    本轮明确停工.delete(半成品);
+    if (工具对应) 制.工具对应 = 工具对应;
+    制.是否在制作 = true;
+    制.手动暂停 = false;
+    const 标签 = asArr(顶层.行动标签);
     if (!标签.includes('制作')) 顶层.行动标签 = [...标签, '制作'];
   } else {
-    半成品.制作专属.是否在制作 = false;
-    半成品.制作专属.手动暂停 = true; // 状态栏显式暂停：唯一半成品+制作标签 不得自动覆盖
+    本轮确认制作.delete(半成品);
+    本轮明确停工.add(半成品);
+    制.是否在制作 = false;
+    if (!叙事) 制.手动暂停 = true;
+    if (!物品栏.some(it => it?.制作专属?.是否在制作 === true)) {
+      顶层.行动标签 = asArr(顶层.行动标签).filter(tag => tag !== '制作');
+    }
   }
-  记结果(顶层, '制作结果', { 成功: true, 物品名: 请求.物品名, 失败原因: null });
+  回执();
   记日志(顶层, '制作标记', 请求.物品名, null, null, 请求.在制作 ? '开始' : '暂停');
-  派.制作标记请求 = null;
 }
-// 制作请求：开始（校验材料/工具/环境 → 扣材料生成半成品且标记"正在制作"）/ 取消（移除半成品）
-function 处理制作请求(数据) {
+function 规划制作材料(主角, 材料) {
+  const 需求 = new Map(), 扣料 = [];
+  let 总质量 = 0, 质量缺项 = false;
+  for (const 项 of 材料) {
+    if (!项?.物品名) return { 失败: '材料不足' };
+    const 用重量 = 项.公斤 != null, 值 = Number(用重量 ? 项.公斤 : 项.数量);
+    if (!(值 > 0) || !Number.isFinite(值) || !用重量 && !Number.isSafeInteger(值)) return { 失败: '材料不足' };
+    if (项.来源 === '环境') {
+      if (用重量) 总质量 += 值;
+      else 质量缺项 = true;
+      continue;
+    }
+    const 合计 = 需求.get(项.物品名) ?? { 件: 0, 公斤: 0 };
+    合计[用重量 ? '公斤' : '件'] += 值;
+    需求.set(项.物品名, 合计);
+  }
+  for (const [名, 合计] of 需求) {
+    let 待扣件数 = 合计.件, 待扣重量 = 合计.公斤;
+    const 匹配 = [...背包栏(主角).filter(it => it?.物品名 === 名).map(it => ({ it, 位置: '背包', 槽位: null })), ...槽位同名详情(主角, 名)];
+    const 库存 = 匹配.filter(({ it }) => it && !it.制作专属).map(位 => {
+      const { it } = 位;
+      const 件数 = Math.max(0, Math.floor(Number(it.物品数量 ?? 1) || 0));
+      const 质量 = Number(it.物品质量);
+      return { ...位, 件数, 初始件数: 件数, 单件质量: Number.isFinite(质量) ? Math.max(0, 质量) : 0, 余料质量: 0 };
+    });
+    for (const 条 of 库存) {
+      if (待扣件数 <= 0) break;
+      const 数 = Math.min(条.件数, 待扣件数);
+      条.件数 -= 数;
+      待扣件数 -= 数;
+      总质量 += 数 * 条.单件质量;
+      if (数 > 0 && 条.单件质量 === 0) 质量缺项 = true;
+    }
+    for (const 条 of 库存) {
+      if (!(待扣重量 > 0)) break;
+      if (!(条.单件质量 > 0) || !条.件数) continue;
+      const 全重 = 条.件数 * 条.单件质量;
+      const 消耗 = Math.min(全重, 待扣重量);
+      const 剩余 = 全重 - 消耗;
+      const 余件 = 剩余 / 条.单件质量, 近整数 = Math.round(余件);
+      const 可整除 = Math.abs(余件 - 近整数) < 1e-10;
+      条.件数 = 可整除 ? 近整数 : Math.floor(余件);
+      条.余料质量 = 可整除 ? 0 : 剩余 - 条.件数 * 条.单件质量;
+      待扣重量 -= 消耗;
+      总质量 += 消耗;
+    }
+    if (待扣件数 > 0 || 待扣重量 > 合计.公斤 * 1e-10) {
+      return { 失败: 匹配.some(({ it }) => it?.制作专属) ? '材料不足（在制半成品不可作为材料）' : '材料不足' };
+    }
+    扣料.push(...库存.filter(条 => 条.件数 !== 条.初始件数 || 条.余料质量 > 0));
+  }
+  return { 扣料, 总质量, 质量缺项 };
+}
+
+function 改余料质量(件, 质量, 单件质量) {
+  件.物品质量 = 质量;
+  const 比例 = 质量 / 单件质量;
+  for (const [组, 键] of [['食物专属', '食物热量'], ['食物专属', '食物水分'], ['燃料专属', '可燃烧时间'], ['纯铜专属', '纯铜克数']]) {
+    if (Number.isFinite(件[组]?.[键])) 件[组][键] *= 比例;
+  }
+}
+
+function 提交制作扣料(数据, 计划) {
+  const 主角 = 数据.主角;
+  const 分料 = 计划.filter(条 => 条.件数 > 0 && 条.余料质量 > 0);
+  const 占集 = 分料.length ? 已占身份集(数据) : null;
+  const 新余料 = 分料.map(条 => {
+    const 件 = _.cloneDeep(条.it);
+    Object.assign(件, { _实例ID: 铸身份令牌(占集), 物品数量: 1, 是否装备: false, 装备槽位: null });
+    改余料质量(件, 条.余料质量, 条.单件质量);
+    return 件;
+  });
+  for (const 条 of 计划) {
+    const { it, 件数, 余料质量, 单件质量 } = 条;
+    if (余料质量 > 0 && 件数 === 0) {
+      it.物品数量 = 1;
+      改余料质量(it, 余料质量, 单件质量);
+    } else if (件数 === 0) {
+      if (条.位置 === '背包') 背包移除(主角, it);
+      else 移除物品(主角, it.物品名, it, 条.位置, 条.槽位, 条.初始件数);
+    } else {
+      it.物品数量 = 件数;
+    }
+  }
+  for (const 件 of 新余料) 背包插入(主角, 件, 1);
+}
+
+function 处理轮末制作(数据) {
+  const 派 = 数据.顶层?._派生;
+  if (Number.isFinite(派?.制作请求?.轮末剩余分钟)) {
+    if (数据.主角?.生命状态 === '存活' && Number(数据.主角.健康) > 0) 处理制作请求(数据, true);
+    else 派.制作请求 = null;
+  }
+  本轮半成品完工.delete(数据);
+  清不满足的制作标记(数据, false, true);
+  for (const it of asArr(数据.主角?.背包?.物品栏)) {
+    本轮确认制作.delete(it);
+    本轮明确停工.delete(it);
+  }
+  const 标签 = 数据.顶层?.行动标签;
+  if (hasTag(标签, '制作') && !asArr(数据.主角?.背包?.物品栏).some(it => it?.制作专属?.是否在制作)) {
+    数据.顶层.行动标签 = 标签.filter(tag => tag !== '制作');
+  }
+}
+
+function 处理制作请求(数据, 轮末 = false) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 主角 = 数据.主角 || (数据.主角 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 请求 = 派.制作请求;
   if (!请求 || typeof 请求 !== 'object') return;
+  const 轮末制作 = Number.isFinite(请求.轮末剩余分钟);
+  if (轮末制作 && !轮末) return;
   const 物品栏 = 背包栏(主角);
   if (请求.操作 === '取消') {
-    // 引用优先：同上（防同名普通物品抢占「取消制作」）
-    const 半成品 = 物品栏.find(it => it && it.物品名 === 请求.目标物品名 && it.制作专属);
+    const { 半成品, 歧义 } = 取制作半成品(物品栏, 请求.目标物品名);
     if (半成品) { 背包移除(主角, 半成品); 记结果(顶层, '制作结果', { 成功: true, 物品名: 请求.目标物品名, 失败原因: null }); 记日志(顶层, '制作取消', 请求.目标物品名, null, null, '成功'); }
-    else 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '无进行中制作' });
+    else 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: 歧义 ? '半成品名称不唯一' : '无进行中制作' });
     派.制作请求 = null;
     return;
   }
@@ -17154,73 +18010,75 @@ function 处理制作请求(数据) {
     派.制作请求 = null;
     return;
   }
-  const 装备槽 = 主角.装备?.装备槽位 || [];
-  const 服装槽 = Object.values(主角.装备?.服装槽位 || {});
-  const 同名占用 = 物品栏.some(it => it && it.物品名 === 请求.目标物品名) || 装备槽.some(it => it && it.物品名 === 请求.目标物品名) || 服装槽.some(it => it && it.物品名 === 请求.目标物品名);
-  if (同名占用) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '名称冲突' }); 派.制作请求 = null; return; } // 已有同名物品（背包/装备槽/服装槽）→ 拒绝，防完成时覆盖/卸下时覆盖
-  // 同时只能制作一个：存在其他"正在制作"半成品时拒绝（按输入与叙事决定：先暂停/取消再开始）
-  const 已在制作 = 物品栏.some(it => it?.制作专属 && it.制作专属.是否在制作 === true);
-  if (已在制作) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '已有物品在制作' }); 派.制作请求 = null; return; }
-  const 材料 = 请求.材料 || [];
-  if (!材料.length) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '材料不足' }); 派.制作请求 = null; return; } // 无材料不得凭空生成
-  // 进行中的制作状态校验：战斗中/睡眠中无法开始制作（按现实逻辑；推进同样在 结算制作 暂停）
-  if (战斗中判定(顶层) || hasTag(顶层.行动标签, '睡眠') || hasTag(顶层.行动标签, '休息')) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '当前状态无法制作' }); 派.制作请求 = null; return; }
-  // ★先按「物品名」聚合申报量再校验：同名多条各申报 2、实有 2 时，逐条校验各自都通过 → 校验被整体绕过（白拿材料）
-  const 材料需求 = new Map();
-  for (const m of 材料) {
-    const 需 = Number(m?.数量) || 0;
-    if (!m || !m.物品名 || 需 <= 0 || !Number.isInteger(需)) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '材料不足' }); 派.制作请求 = null; return; } // 数量必须为正整数（防负数/0/小数刷材料）
-    材料需求.set(m.物品名, (材料需求.get(m.物品名) || 0) + 需);
+  if (typeof 请求.目标物品名 !== 'string' || !请求.目标物品名.trim()) {
+    记结果(顶层, '制作结果', { 成功: false, 物品名: '', 失败原因: '缺少制作目标' });
+    派.制作请求 = null;
+    return;
   }
-  for (const [名, 需] of 材料需求) {
-    // 聚合后校验（背包+槽位，堆叠按数量计）；★在制半成品不可作为材料（只有数量校验会把暂停中的半成品连进度一起吞掉）
-    if (背包可用数量(主角, 名) + 槽位可用数量(主角, 名) < 需) {
-      const 有半成品 = (背包持有数量(主角, 名) + 槽位持有数量(主角, 名)) > (背包可用数量(主角, 名) + 槽位可用数量(主角, 名));
-      记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: 有半成品 ? '材料不足（在制半成品不可作为材料）' : '材料不足' });
-      派.制作请求 = null;
-      return;
+  const 已有 = 取制作半成品(物品栏, 请求.目标物品名);
+  const 完工 = 本轮半成品完工.get(数据)?.get(请求.目标物品名);
+  if (完工 && 轮末制作 && 请求.轮末剩余分钟 === 0 && !已有.半成品 && !已有.歧义 && !请求.材料?.length) {
+    const 件 = 完工.独立 && 完工.实例 && 物品栏.find(it => it?._实例ID === 完工.实例);
+    if (件 && 请求.目标物品定义) {
+      const 定义 = { ...件, ...请求.目标物品定义 };
+      Object.assign(件, 生成制作成品(数据, 件.物品名, 定义, 件.物品质量, null, 完工.实例), { 物品数量: 件.物品数量 });
     }
+    派.制作请求 = null;
+    return true;
   }
-  // 工具：解析助手只输出环境与制作行动标签——所需工具可省略，冷代码按材料/目标内置规则推断并读取持有工具校验
-  const 所需工具 = (请求.所需工具 && 请求.所需工具.length) ? 请求.所需工具 : 推断制作工具(请求.材料 || [], 请求.目标物品定义);
-  if (!制作工具满足(主角, 所需工具)) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '缺少工具' }); 派.制作请求 = null; return; }
-  if (!制作环境满足(数据, 请求.所需环境, 请求.所需设施)) { 记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '环境不满足' }); 派.制作请求 = null; return; }
-  const 总时间 = Math.max(1, Math.round(Number(请求.总时间) || 1));
-  let 总质量 = 0;
-  for (const m of 材料) {
-    const 需 = Math.floor(Number(m?.数量) || 0);
-    let 剩 = 需;
-    // 背包 FIFO 逐条扣
-    const 栏 = 背包栏(主角);
-    for (let i = 0; i < 栏.length && 剩 > 0; i++) {
-      const it = 栏[i];
-      if (!it || it.物品名 !== m.物品名) continue;
-      if (it.制作专属) continue; // 在制半成品不作为材料
-      const 现 = it.是否堆叠 ? (Number(it.物品数量) || 0) : 1;
-      const 取 = Math.min(现, 剩);
-      if (取 <= 0) continue;
-      总质量 += (Number(it.物品质量) || 0) * 取;
-      剩 -= 取;
-      if (it.是否堆叠) { it.物品数量 = 现 - 取; if (it.物品数量 <= 0) { 栏.splice(i, 1); i--; } }
-      else { 栏.splice(i, 1); i--; }
+  if (轮末制作 && 请求.轮末剩余分钟 === 0 && 已有.半成品) {
+    // 完工单只补成品信息。已登记的半成品仍按本轮各段的实际加工进度判定。
+    const 件 = 已有.半成品, 制 = 件.制作专属;
+    if (请求.目标物品定义) 制.目标物品定义 = { ...制.目标物品定义, ...请求.目标物品定义 };
+    if (Number(制.已用时间) >= Number(制.总时间)) 完成已有半成品(数据, 件);
+    else {
+      件.物品状态 = '半成品';
+      记结果(顶层, '制作结果', { 成功: true, 物品名: 件.物品名, 失败原因: null });
     }
-    // 槽位扣减：堆叠按量减、非堆叠整件移除（装备槽/服装槽精确命中，防同名多条误删）
-    for (const x of 槽位同名详情(主角, m.物品名)) {
-      if (剩 <= 0) break;
-      if (x.it && x.it.制作专属) continue; // 在制半成品不作为材料
-      const 现 = x.it.是否堆叠 ? (Number(x.it.物品数量) || 0) : 1;
-      const 取 = Math.min(现, 剩);
-      if (取 <= 0) continue;
-      总质量 += (Number(x.it.物品质量) || 0) * 取;
-      移除物品(主角, m.物品名, x.it, x.位置, x.槽位, 取);
-      剩 -= 取;
-    }
+    派.制作请求 = null;
+    return;
   }
-  const 半ID = 铸身份令牌(已占身份集(数据)); // 新件铸号（随机源不可用时为空串，不造号）
+  if (已有.半成品 || 已有.歧义) {
+    记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: 已有.歧义 ? '半成品名称不唯一' : '已有同名半成品' });
+    派.制作请求 = null;
+    return;
+  }
+  const 已在制作 = 物品栏.some(it => it?.制作专属?.是否在制作 === true);
+  const 材料 = 请求.材料 ?? [];
+  if (!Array.isArray(材料) || !材料.length && !轮末制作) {
+    记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: '材料不足' });
+    派.制作请求 = null;
+    return;
+  }
+  const 计划 = 规划制作材料(主角, 材料);
+  if (计划.失败) {
+    记结果(顶层, '制作结果', { 成功: false, 物品名: 请求.目标物品名, 失败原因: 计划.失败 });
+    派.制作请求 = null;
+    return;
+  }
+  const 所需工具 = asArr(请求.所需工具);
+  const 工具对应 = 请求.工具对应 ?? (轮末制作 ? {} : undefined);
+  const 总时间 = 轮末制作 ? Math.max(0, 请求.轮末剩余分钟) : Math.max(1, Math.round(Number(请求.总时间) || 1));
+  提交制作扣料(数据, 计划.扣料);
+  const 成品估重 = Number(请求.目标物品定义?.物品质量);
+  const 总质量 = (计划.质量缺项 || !材料.length) && Number.isFinite(成品估重)
+    ? Math.max(计划.总质量, 成品估重) : 计划.总质量;
+  if (轮末制作 && 总时间 === 0) {
+    const 成品 = 生成制作成品(数据, 请求.目标物品名, 请求.目标物品定义, 总质量);
+    if (!背包插入(主角, 成品, 1)) throw new Error('制作成品入包失败');
+    记结果(顶层, '制作结果', { 成功: true, 物品名: 请求.目标物品名, 失败原因: null });
+    记日志(顶层, '制作完成', 请求.目标物品名, null, null, '成功');
+    派.制作请求 = null;
+    return;
+  }
+  const 条件 = { 所需工具, 工具对应, 所需环境: 请求.所需环境, 所需设施: 请求.所需设施 };
+  const 在制作 = !已在制作 && !战斗中判定(顶层) && !hasTag(顶层.行动标签, '睡眠')
+    && !hasTag(顶层.行动标签, '休息') && !制作条件状态(数据, 条件).缺口.length;
+  const 半ID = 铸身份令牌(已占身份集(数据));
   物品栏.push({
     物品名: 请求.目标物品名,
     物品类型: '材料',
-    物品质量: Math.round(总质量 * 100) / 100,
+    物品质量: 总质量,
     物品状态: '半成品',
     物品描述: `未完成的${请求.目标物品名}：工具与环境满足时可用碎片时间继续制作`,
     是否堆叠: false,
@@ -17231,52 +18089,101 @@ function 处理制作请求(数据) {
       目标物品定义: (typeof 请求.目标物品定义 === 'object' && 请求.目标物品定义) ? 请求.目标物品定义 : {},
       总时间: 总时间,
       已用时间: 0,
-      所需工具: 所需工具,
+      所需工具,
+      ...(工具对应 ? { 工具对应 } : {}),
       所需环境: Array.isArray(请求.所需环境) ? 请求.所需环境.slice() : [],
       所需设施: Array.isArray(请求.所需设施) ? 请求.所需设施.slice() : [],
-      是否在制作: true,
+      是否在制作: 在制作,
       手动暂停: false,
     },
   });
-  if (!hasTag(顶层.行动标签, '制作')) 顶层.行动标签 = Array.isArray(顶层.行动标签) ? [...顶层.行动标签, '制作'] : ['制作']; // 与 制作标记请求 同口径：开始制作自动携带"制作"标签，结算制作据此推进
+  if (在制作 && !hasTag(顶层.行动标签, '制作')) 顶层.行动标签 = asArr(顶层.行动标签).concat('制作');
   记结果(顶层, '制作结果', { 成功: true, 物品名: 请求.目标物品名, 失败原因: null });
   记日志(顶层, '制作开始', 请求.目标物品名, null, null, '成功');
   派.制作请求 = null;
 }
-// 结算制作：只有 行动标签含"制作" 才计算制作时间；同一时间只推进一个——
-// 优先"是否在制作"标记的半成品（状态栏/制作请求指定）；多件无标记时不推进（按输入与叙事决定）；
-// 单件无标记+制作标签时自动视为在制作（容错）。工具+环境满足时按 制作速度 效果加速；达成转成品
-function 结算制作(数据, 分钟, 跳跃中 = false, 战斗中 = false) {
+function 清不满足的制作标记(数据, 允许停工通知 = false, 轮末 = false) {
+  const 顶 = 数据?.顶层, 主 = 数据?.主角;
+  if (!顶 || !主) return;
+  const 有制作标签 = hasTag(顶.行动标签, '制作');
+  const 栏 = asArr(主.背包?.物品栏);
+  const 在制品 = 栏.filter(it => it?.制作专属?.是否在制作 === true);
+  let 已停工 = false;
+  for (const 目标 of 在制品) {
+    const 制 = 目标.制作专属;
+    const { 缺口: [停因], 缺火 } = 制作推进条件(数据, 目标, 轮末);
+    if (!停因) continue;
+    if (允许停工通知 && !缺火 && 有制作标签 && !制.手动暂停 && !战斗中判定(顶)
+        && !hasTag(顶.行动标签, '睡眠') && !hasTag(顶.行动标签, '休息')
+        && (Number(制.已用时间) || 0) < (Number(制.总时间) || 0)) {
+      const 账 = 制作状态账(顶, 目标);
+      if (账?.已推进 === true && !账.停工) 记制作停工(顶, 主, 目标, 停因, 账);
+    }
+    制.是否在制作 = false;
+    本轮确认制作.delete(目标);
+    本轮明确停工.add(目标);
+    已停工 = true;
+  }
+  if (已停工 && 有制作标签 && !在制品.some(it => it.制作专属.是否在制作 === true)) {
+    顶.行动标签 = 顶.行动标签.filter(tag => tag !== '制作');
+  }
+}
+function 生成制作成品(数据, 名, 定义, 质量, 占集 = 已占身份集(数据), 原身份 = null) {
+  const 成品质量 = Number(定义?.物品质量);
+  const 成品 = { 物品类型: '材料', 物品状态: '成品', 物品描述: '', 是否堆叠: false, ...(定义 || {}),
+    物品名: 名, 物品数量: 1, 物品质量: Number.isFinite(成品质量) && 成品质量 > 0 ? 成品质量 : Number(质量) || 0 };
+  if (!['武器', '弹药', '装备', '服装', '工具', '食物', '药物', '消耗品', '材料', '特殊'].includes(成品.物品类型)) 成品.物品类型 = '材料';
+  delete 成品.制作专属;
+  if (成品.物品状态 === '半成品') 成品.物品状态 = '成品';
+  成品._实例ID = 原身份 || 铸身份令牌(占集) || '';
+  return 成品;
+}
+function 完成已有半成品(数据, 目标, 补记) {
+  const { 顶层, 主角 } = 数据;
+  const 制 = 目标.制作专属;
+  const 名 = 制.目标物品名 || 目标.物品名;
+  const 占集 = 已占身份集(数据);
+  if (!件身份(目标)) {
+    const 半ID = 铸身份令牌(占集);
+    if (半ID) 目标._实例ID = 半ID;
+  }
+  背包移除(主角, 目标);
+  const 定义 = { ...制.目标物品定义, ...补记 };
+  const 成品 = 生成制作成品(数据, 名, 定义, 目标.物品质量, 占集);
+  const 落袋 = 背包插入(主角, 成品, 1);
+  if (!落袋) throw new Error('制作成品入包失败');
+  记结果(顶层, '制作结果', { 成功: true, 物品名: 名, 失败原因: null });
+  记日志(顶层, '制作完成', 名, null, null, '成功');
+  if (!本轮半成品完工.has(数据)) 本轮半成品完工.set(数据, new Map());
+  本轮半成品完工.get(数据).set(名, { 实例: 落袋._实例ID, 独立: 落袋 === 成品 });
+  // 物品转成品/移除后清对应制作状态（不留孤儿账）
+  // 真实落袋确认：背包插入 可能按堆叠规则合并进既有条目（返回承载条目）。
+  // 只有承载条目就是本次新成品本身（身份一致）才符合已批准的新成品身份门；否则明确不发并回报，不伪造新 ID。
+  if (落袋 !== 成品) {
+    console.warn("[冷代码] 制作完成产出被合并进既有堆叠条目，未取得新成品身份，按未发处理：" + String(成品._实例ID || ""));
+  } else {
+    // 真实回执/日志已生成、新成品已落袋并取得稳定身份才发；失败抛错使整副本不提交
+    try { 记制作完成通知(顶层, String(目标._实例ID || ""), String(成品._实例ID || ""), 名); }
+    catch (error) { console.warn('[冷代码] 制作完成通知登记失败：', error); }
+  }
+  清制作状态(顶层, 目标);
+  if (顶层._派生?.制作待办?.物品名 === 目标.物品名) 顶层._派生.制作待办 = null;
+}
+function 结算制作(数据, 分钟, 跳跃中 = false, 战斗中 = false, 延续目标 = null) {
+  清不满足的制作标记(数据, 分钟 > 0 && !跳跃中 && !战斗中);
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 主角 = 数据.主角 || (数据.主角 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 物品栏 = 背包栏(主角);
   清扫制作状态(顶层, 主角);
-  if (!hasTag(顶层.行动标签, '制作')) return; // 行动标签门控
-  if (跳跃中 || 战斗中) return; // 推进状态门控：跳跃快速推进/战斗中均不进行制作
-  if (hasTag(顶层.行动标签, '睡眠') || hasTag(顶层.行动标签, '休息')) return; // 睡眠/休息中同样暂停（防"睡眠+制作"复合标签偷跑）
-  const 半成品列表 = 物品栏.filter(it => it?.制作专属);
-  if (!半成品列表.length) return;
-  let 目标 = 半成品列表.find(it => it.制作专属.是否在制作 === true);
-  if (!目标) {
-    if (半成品列表.length === 1 && !半成品列表[0].制作专属.手动暂停) { 目标 = 半成品列表[0]; 目标.制作专属.是否在制作 = true; } // 唯一半成品+制作标签+未显式暂停：自动标记推进
-    else return; // 多件无标记 / 唯一但显式暂停：由输入/叙事决定（状态栏标记/制作标记请求）
-  }
+  if (跳跃中 || 战斗中 || hasTag(顶层.行动标签, '睡眠')) return;
+  const 有制作标签 = hasTag(顶层.行动标签, '制作');
+  const 目标 = 制作推进目标(物品栏, 延续目标);
+  if (!目标) return;
+  if (!本轮确认制作.has(目标) && (!有制作标签 || hasTag(顶层.行动标签, '休息'))) return;
   const 制 = 目标.制作专属;
-  if ((Number(制.已用时间) || 0) >= (Number(制.总时间) || 0)) {
-    // 防御：已达未转化 → 直接完成（下方 完成 逻辑经 已用时间>=总时间 条件也会触发，此处继续走完成）
-  }
-  // 工具/必要环境门：取真实失败门（缺具体所需工具 / 所需火已灭 / 必要照明不足 / 所需水边环境不再满足）；不把各种环境失败全称灯灭
-  const 工具门 = 制作工具满足(主角, 制.所需工具);
-  const 环境门 = 制作环境满足(数据, 制.所需环境, 制.所需设施);
-  const 停因 = 制作停工原因(数据, 主角, 制, 工具门, 环境门);
+  制.是否在制作 = true;
   const 账 = 制作状态账(顶层, 目标);
-  if (!工具门 || !环境门) {
-    // 只对「同一未完成半成品有真实先前进度推进 + 本次实际尝试继续」的停工发一次；初次开始条件不足/主动暂停不发。
-    // 账已有停工且中间没有真实进度增加时，即使原因变化也压制（换原因 ≠ 恢复后再停工）。
-    if (账 && 账.已推进 === true && (Number(制.已用时间) || 0) < (Number(制.总时间) || 0) && 停因 && !账.停工) 记制作停工(顶层, 主角, 目标, 停因, 账);
-    return; // 暂停（保持既有早退语义）
-  }
   const 速度 = 1 + Math.max(-100, (效果加成聚合(主角, '主角.制作速度').percent || 0)) / 100; // 封底 -100%（防负速度倒退已用时间）
   const 推进前 = Number(制.已用时间) || 0;
   制.已用时间 = (Number(制.已用时间) || 0) + Math.max(0, (Number(分钟) || 0) * Math.max(0, 速度));
@@ -17287,35 +18194,7 @@ function 结算制作(数据, 分钟, 跳跃中 = false, 战斗中 = false) {
     账.停工 = ''; // 真实再次推进 → 解除旧停工状态
   }
   if ((Number(制.已用时间) || 0) >= (Number(制.总时间) || 0)) {
-    const 名 = 制.目标物品名 || 目标.物品名;
-    const 占集 = 已占身份集(数据);
-    if (!件身份(目标)) {
-      const 半ID = 铸身份令牌(占集);
-      if (半ID) 目标._实例ID = 半ID;
-    }
-    背包移除(主角, 目标);
-    const 成品定义 = (typeof 制.目标物品定义 === 'object' && 制.目标物品定义) ? 制.目标物品定义 : {};
-    const 成品 = Object.assign({ 物品名: 名, 物品类型: '材料', 物品质量: Number(目标.物品质量) || 0, 物品状态: '成品', 物品描述: '', 是否堆叠: false, 物品数量: 1 }, 成品定义);
-    成品.物品名 = 名;
-    if (!['武器', '弹药', '装备', '服装', '工具', '食物', '药物', '消耗品', '材料', '特殊'].includes(成品.物品类型)) 成品.物品类型 = '材料'; // 旧/未知类型统一归一为 材料
-    delete 成品.制作专属; // 成品不得残留"半成品"结构（防误判为半成品/链式覆盖）
-    成品._实例ID = ''; // 成品是新件：必须新身份（不得继承定义里的旧ID）
-    const 成ID = 铸身份令牌(占集);
-    if (成ID) 成品._实例ID = 成ID;
-    const 落袋 = 背包插入(主角, 成品, 1);
-    记结果(顶层, '制作结果', { 成功: true, 物品名: 名, 失败原因: null });
-    记日志(顶层, '制作完成', 名, null, null, '成功');
-    // 物品转成品/移除后清对应制作状态（不留孤儿账）
-    // 真实落袋确认：背包插入 可能按堆叠规则合并进既有条目（返回承载条目）。
-    // 只有承载条目就是本次新成品本身（身份一致）才符合已批准的新成品身份门；否则明确不发并回报，不伪造新 ID。
-    if (落袋 !== 成品) {
-      console.warn("[冷代码] 制作完成产出被合并进既有堆叠条目，未取得新成品身份，按未发处理：" + String(成品._实例ID || ""));
-    } else {
-      // 真实回执/日志已生成、新成品已落袋并取得稳定身份才发；失败抛错使整副本不提交
-      const 通知身份 = 记制作完成通知(顶层, String(目标._实例ID || ""), String(成品._实例ID || ""), 名);
-      if (!通知身份) throw new Error(!件身份(目标) || !件身份(成品) ? '制作完成通知物品身份源不可用' : '制作完成通知事件存储失败');
-    }
-    清制作状态(顶层, 目标);
+    完成已有半成品(数据, 目标);
   }
 }
 // 充电恢复开机：手机真实充入电量（数值上升且为正）且持有手机 → 自动开机（无手动开关机）。
@@ -17333,12 +18212,20 @@ function 充电恢复开机(数据, 旧电量, 新电量) {
 // 目标实际增电与该宝实际扣电由同一时长推得（不凭空增电、不超扣、不超 100%）。返回 { 目标已满, 宝已耗尽, 使用了, 供分钟 }；池内所有宝有效余量为零即判耗尽（含恰好耗尽）。
 // 供分钟=本批次实际供电分钟（多块宝接力累加），供 结算手机 只对未供电分钟结算自然耗电。
 // 使用了=本批次最后实际供电的那块：结算侧据此把选中身份改成实际在用的那块，实现「选中宝耗尽后按接力规则用其它宝」。
+const 固定供电速率 = 2;
+function 充电宝速率(宝) {
+  return 宝.充电宝专属.输出功率 === '慢充' ? [1, 0.25] : [2, 0.5];
+}
+function 充电宝供电顺序(池, 首选) {
+  const 列表 = (池 || []).filter(it => it?.充电宝专属 && 件身份(it) && 按身份取宝(池, 件身份(it)) === it);
+  return (首选 && 列表.includes(首选)) ? [首选, ...列表.filter(x => x !== 首选)] : 列表;
+}
+
 function 充电宝批次供电(主角, 目标, 设备, 池, 分钟, 首选) {
   const 上限 = 100;
   const 读目标 = () => 目标 === '手机' ? (Number(主角.电量) || 0) : (Number(设备.电器专属.当前电量) || 0);
   const 写目标 = v => { if (目标 === '手机') 主角.电量 = v; else 设备.电器专属.当前电量 = v; };
-  const 列表 = (池 || []).filter(it => it?.充电宝专属 && 件身份(it) && 按身份取宝(池, 件身份(it)) === it);
-  const 顺序 = (首选 && 列表.includes(首选)) ? [首选, ...列表.filter(x => x !== 首选)] : 列表;
+  const 顺序 = 充电宝供电顺序(池, 首选);
   let 剩余 = Math.max(0, Number(分钟) || 0);
   let 目标已满 = false, 使用了 = null;
   let 供分钟 = 0; // 本批次实际供电分钟（多块宝接力累加）：供 结算手机 只对未供电分钟结算待机耗电
@@ -17347,8 +18234,7 @@ function 充电宝批次供电(主角, 目标, 设备, 池, 分钟, 首选) {
     if (缺口 <= 1e-6) { 目标已满 = true; break; }
     const 宝 = 顺序.find(it => it?.充电宝专属 && (Number(it.充电宝专属.剩余电量) || 0) > 1e-9);
     if (!宝) break; // 池中已无有电充电宝
-    const 慢 = 宝.充电宝专属.输出功率 === '慢充';
-    const 入率 = 慢 ? 1 : 2, 耗率 = 慢 ? 0.25 : 0.5;
+    const [入率, 耗率] = 充电宝速率(宝);
     const 宝量 = Number(宝.充电宝专属.剩余电量) || 0;
     const 时长 = Math.min(剩余, 宝量 / 耗率, 缺口 / 入率);
     if (!(时长 > 1e-9)) { 宝.充电宝专属.剩余电量 = 0; break; }
@@ -17361,7 +18247,7 @@ function 充电宝批次供电(主角, 目标, 设备, 池, 分钟, 首选) {
     if (读目标() >= 上限 - 1e-6) { 目标已满 = true; break; }
   }
   // 恰好耗尽也要当轮判停：单次结算结束时池内所有宝的有效余量均为零才算耗尽（仅本批次时间用尽不算）
-  const 尚有电 = 列表.some(it => (Number(it.充电宝专属.剩余电量) || 0) > 1e-9);
+  const 尚有电 = 顺序.some(it => (Number(it.充电宝专属.剩余电量) || 0) > 1e-9);
   return { 目标已满, 宝已耗尽: !目标已满 && !尚有电, 使用了, 供分钟 };
 }
 // 结算设备：开启电器按额定功耗扣电（空电自动关闭）+ 充电宝给手机充电（输出功率分级；空则停止）
@@ -17377,30 +18263,44 @@ function 结算设备(数据, 分钟) {
     const 电 = it.电器专属;
     const 功耗 = Number(电.额定功耗) || 0;
     if (功耗 <= 0) return;
-    电.当前电量 = Math.max(0, (Number(电.当前电量) || 0) - (功耗 * (Number(分钟) || 0) / 60));
-    if ((Number(电.当前电量) || 0) <= 0) { 电.当前电量 = 0; 电.是否开启 = false; }
+    const 原电量 = Number(电.当前电量) || 0;
+    电.当前电量 = Math.max(0, 原电量 - 功耗 * (Number(分钟) || 0) / 60);
+    if (电.当前电量 <= 0) {
+      电.当前电量 = 0;
+      电.是否开启 = false;
+      if (原电量 > 0 && 数据.顶层) {
+        const 名 = String(it.物品名 || '设备');
+        const 文 = /手电|头灯|灯/.test(名) ? 名 + '没电熄灭了。' : 名 + '没电停了。';
+        同步记剧情通知事实事件(数据.顶层, '设备断电', '注意：' + 文,
+          JSON.stringify(['设备断电', 件身份(it)]));
+      }
+    }
   });
   const 池 = 充电宝池(主角);
   if (主角.充电中) {
     const 顶层 = 数据.顶层 || (数据.顶层 = {});
-    const 目标 = 主角.充电目标 || '手机'; // 充电目标：手机=主角.电量；设备=装备槽电器 当前电量
+    const 目标 = 主角.充电目标 || '手机'; // 充电目标：手机=主角.电量；设备=随身内置电池 当前电量
     // 本批次手机充电标记（供 小手机综合模块.结算手机 判断电源已连接）：只在「本批次确实给手机供了电」或「目标=手机且起始已满」时置 true，
     // 并用 手机供电分钟 记录「已连接的分钟数」（充电宝按实供累加、固定电源/起始满电=整批）——手机侧只对未供电分钟放电；
     // 无有效供电（来源缺失/非法、无有电宝、选中宝身份无法找回、目标不存在）保持 false 且供电分钟 0 → 结算手机 照常执行整批自然耗电
     主角._手机本次充电 = false;
-    const 设备 = 目标 !== '手机' ? ((主角?.装备?.装备槽位 || []).find(e => e?.物品名 === 目标 && e?.电器专属) || null) : null;
+    const 设备 = 查充电设备(主角, 目标);
     const 满电 = 目标 === '手机' ? ((Number(主角.电量) || 0) >= 100) : (!!设备 && (Number(设备.电器专属.当前电量) || 0) >= 100);
     if (目标 !== '手机' && !设备) {
-      清充电状态(主角); 记日志(顶层, '充电停止', '', null, 目标, '目标不存在'); // 目标已卸下/消耗：自动停充
+      清充电状态(主角); 记日志(顶层, '充电停止', '', null, 目标, '目标不存在'); // 目标已离开随身物品：自动停充
     } else if (满电) {
       清充电状态(主角); 记日志(顶层, '充电完成', '', null, 目标, '成功'); // 已充满：自动停充，不再消耗充电宝电量
       if (目标 === '手机') { 主角._手机本次充电 = true; 手机供电分钟 = 批次分钟; 记史(顶层, '电量', '充电', 主角.电量); } // 起始已满：电源已连接，本批次不开放电（既有语义）
     } else if (String(主角.充电来源 || '') === '固定电源') {
       // 固定电源：只按固定电源规则 +2%/min 结算；不检测、不消耗任何充电宝（背包里有有电宝也不改来源、不扣宝）
       主角._充电宝实例ID = ''; 主角._充电宝基准 = { 指纹: '', 位置: '' };
-      const 增 = (Number(分钟) || 0) * 2;
+      const 增 = (Number(分钟) || 0) * 固定供电速率;
       if (目标 === '手机') { 主角._手机本次充电 = true; 手机供电分钟 = 批次分钟; const 旧电量 = Number(主角.电量) || 0; 主角.电量 = Math.min(100, 旧电量 + 增); 记史(顶层, '电量', '充电', 主角.电量); 充电恢复开机(数据, 旧电量, 主角.电量); }
       else 设备.电器专属.当前电量 = Math.min(100, (Number(设备.电器专属.当前电量) || 0) + 增);
+      if (Number(目标 === '手机' ? 主角.电量 : 设备.电器专属.当前电量) >= 100) {
+        清充电状态(主角);
+        记日志(顶层, '充电完成', '', null, 目标, '成功');
+      }
     } else if (String(主角.充电来源 || '') === '充电宝') {
       const 所有宝 = 池.filter(it => it?.充电宝专属);
       const 记录ID = String(主角._充电宝实例ID || '').trim();
@@ -17444,6 +18344,15 @@ function 处理生火请求(数据) {
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 请求 = 派.生火请求;
   if (!请求 || typeof 请求 !== 'object' || Array.isArray(请求)) return; // 新格式为对象（旧数组格式直接忽略）
+  if (请求.熄灭 === true) {
+    派.生火请求 = null;
+    const 在火旁 = !派.篝火地点 || !顶层.地点 || 派.篝火地点 === 顶层.地点;
+    if (!在火旁 || !有燃篝火(顶层)) { 记结果(顶层, '生火结果', '这里没有燃烧的篝火'); return; }
+    清理篝火(顶层);
+    记结果(顶层, '生火结果', '成功');
+    记日志(顶层, '生火', '篝火', 0, '熄灭', '成功');
+    return;
+  }
   const 物品栏 = 背包栏(主角);
   const 火堆 = 派.火堆燃料 || (派.火堆燃料 = []);
   const 附环 = Array.isArray(顶层.附加环境) ? 顶层.附加环境 : (顶层.附加环境 = []);
@@ -17534,11 +18443,40 @@ function 处理生火请求(数据) {
 const 服装槽位名 = ['口罩', '帽子', '内衬', '外套', '手套', '裤子', '袜子', '鞋子'];
 function 处理装备请求(数据) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
-  const 主角 = 数据.主角 || (数据.主角 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 请求 = 派.装备请求;
   if (!请求 || typeof 请求 !== 'object') return;
-  const 装备 = 主角.装备 || (主角.装备 = { 服装槽位: {}, 装备槽位: [] });
+  const 同伴名 = 装备目标同伴名(请求);
+  const 同伴 = 同伴名 ? 同行装备角色(数据, 同伴名) : null;
+  if (同伴名 && !同伴) {
+    记结果(顶层, '装备结果', '目标不存在');
+    派.装备请求 = null;
+    return;
+  }
+  const 持有者 = 同伴 ? 归属持有宿主({ 类型: '角色', 对象: 同伴 }).容器 : (数据.主角 || (数据.主角 = {}));
+  if (请求.操作 === '口罩失效') {
+    派.装备请求 = null;
+    const 口罩 = 取佩戴口罩(同伴 ? 同伴.角色装备 : 数据.主角?.装备);
+    const 实例ID = String(请求.实例ID || '').trim();
+    if (同伴名 && !asArr(数据.主角?.同行栏).includes(同伴名) || !口罩
+      || 口罩.物品名 !== 请求.物品名 || (实例ID && 件身份(口罩) !== 实例ID)) {
+      记结果(顶层, '装备结果', '找不到正在佩戴的口罩');
+      return;
+    }
+    if (口罩.口罩专属.暴露防护等级 === '高暴露' && 口罩.口罩专属.口罩可用剩余时长 === null) return;
+    口罩.口罩专属.暴露防护等级 = '高暴露';
+    口罩.口罩专属.口罩可用剩余时长 = null;
+    记结果(顶层, '装备结果', '成功');
+    记日志(顶层, '装备', 口罩.物品名, 1, 同伴名 || '口罩', '口罩失去防护');
+    return;
+  }
+  const 记录目标 = 槽 => 同伴名 ? 同伴名 + (槽 ? '·' + 槽 : '') : 槽;
+  let 回包原件 = null;
+  const 装备回包 = 件 => {
+    const 回包 = 背包插入(持有者, 件, 1);
+    if (回包 === 件) 回包原件 = 件;
+  };
+  const 装备 = 持有者.装备 || (持有者.装备 = { 服装槽位: {}, 装备槽位: [] });
   const 服装槽 = 装备.服装槽位 || (装备.服装槽位 = {});
   const 装备槽 = 装备.装备槽位 || (装备.装备槽位 = []);
   // 未命中已知操作（装备/卸下）：写显式结果并消费请求，防前端一直显示上一条结论
@@ -17549,37 +18487,39 @@ function 处理装备请求(数据) {
   }
   // 带 实例ID 时只按身份唯一定位（装上=背包内；卸下=装备槽/服装槽内），0/多命中与名称不符一律明确失败；
   // 无ID时保持既有语义：装上按 序号 精确命中背包（缺省按名取第一条），卸下沿用原按名首个/指定槽位。
-  const 点装 = 解析点选行(主角, '装备请求', 请求, 背包候选(主角));
-  const 点卸 = 解析点选行(主角, '装备请求', 请求, 宿主点选候选(主角).filter(x => x.位置 !== '背包'), null, '', false);
+  const 点装族 = 同伴 ? 同行装备选择族(同伴名) : '装备请求';
+  const 点装 = 解析点选行(持有者, 点装族, 请求, 背包候选(持有者));
+  const 点卸 = 解析点选行(持有者, '装备请求', 请求, 宿主点选候选(持有者).filter(x => x.位置 !== '背包'), null, '', false);
   if (请求.操作 === '装备' && 点装.精确 && 点装.状态 !== '命中') { 记结果(顶层, '装备结果', (点装.状态 === '捕获缺失' || 点装.状态 === '已离开背包') ? '定位已过期' : 引用失败文(点装.状态)); 派.装备请求 = null; return; }
   if (请求.操作 === '卸下' && 点卸.精确 && 点卸.状态 !== '命中') { 记结果(顶层, '装备结果', 引用失败文(点卸.状态)); 派.装备请求 = null; return; }
-  const it = 点装.精确 ? 点装.件 : 背包精确取(主角, 请求.物品名, 请求.序号);
+  const it = 点装.精确 ? 点装.件 : 背包精确取(持有者, 请求.物品名, 请求.序号);
   if (请求.操作 === '装备') {
     if (!it) { 记结果(顶层, '装备结果', '物品不存在'); 派.装备请求 = null; return; }
     const 同名已占用 = 装备槽.some(e => e && e !== it && e.物品名 === it.物品名) || Object.values(服装槽).some(e => e && e !== it && e.物品名 === it.物品名);
     if (同名已占用) { 记结果(顶层, '装备结果', '名称冲突'); 派.装备请求 = null; return; } // 全槽位同名唯一：防同槽替换覆盖背包同名物品/双物品歧义
-    const 槽 = 请求.槽位 || it.装备槽位 || null;
+    const 槽 = it.物品类型 === '武器' && !it.口罩专属 ? '装备' : 请求.槽位 || it.装备槽位 || null;
     if (it.口罩专属) {
       // 口罩=专用服装槽：装备栏不能装备口罩；槽位缺省/填 口罩 均归 服装槽位.口罩
       if (槽 && 槽 !== '口罩') { 记结果(顶层, '装备结果', '口罩需用服装槽'); 派.装备请求 = null; return; }
       const 旧 = 服装槽['口罩'];
-      if (旧 && 旧 !== it) { 旧.是否装备 = false; 背包插入(主角, 旧, 1); }
+      if (旧 && 旧 !== it) { 旧.是否装备 = false; 装备回包(旧); }
       it.是否装备 = true;
       服装槽['口罩'] = it;
-      背包移除(主角, it);
+      背包移除(持有者, it);
     } else if (it.物品类型 === '服装' && 槽 && 服装槽位名.includes(槽)) {
       const 旧 = 服装槽[槽];
-      if (旧 && 旧 !== it) { 旧.是否装备 = false; 背包插入(主角, 旧, 1); } // 同槽旧衣回背包（槽位仅一件）
+      if (旧 && 旧 !== it) { 旧.是否装备 = false; 装备回包(旧); } // 同槽旧衣回背包（槽位仅一件）
       it.是否装备 = true;
       服装槽[槽] = it;
-      背包移除(主角, it);
+      背包移除(持有者, it);
     } else if ((it.物品类型 === '装备' || it.物品类型 === '武器' || it.物品类型 === '工具') && 槽 === '装备') {
       it.是否装备 = true;
+      if (it.物品类型 === '武器') it.装备槽位 = '装备';
       装备槽.push(it); // 装备槽无数量上限（防具/吊坠/手持物/工具/口罩等）
-      背包移除(主角, it);
+      背包移除(持有者, it);
     } else { 记结果(顶层, '装备结果', (it.物品类型 === '服装' || it.物品类型 === '装备' || it.物品类型 === '武器' || it.物品类型 === '工具') ? '槽位无效' : '非可装备物品'); 派.装备请求 = null; return; }
     记结果(顶层, '装备结果', '成功');
-    记日志(顶层, '装备', 请求.物品名, null, 槽 || it.装备槽位 || '', '成功');
+    记日志(顶层, '装备', 请求.物品名, null, 记录目标(槽 || it.装备槽位 || ''), '成功');
   } else if (请求.操作 === '卸下') {
     const 槽 = 请求.槽位;
     let 找到 = false;
@@ -17587,14 +18527,14 @@ function 处理装备请求(数据) {
       // 带实例ID：卸下就是身份命中的那一件（位置由解析给出，不再按名找首个）
       const 旧 = 点卸.件;
       旧.是否装备 = false;
-      背包插入(主角, 旧, 1);
+      装备回包(旧);
       if (点卸.位置 === '服装') delete 服装槽[点卸.槽位];
       else { const i = 装备槽.indexOf(旧); if (i >= 0) 装备槽.splice(i, 1); }
       找到 = true;
     } else if (槽 && 槽 !== '装备' && 服装槽[槽] && 服装槽[槽].物品名 === 请求.物品名) {
       const 旧 = 服装槽[槽];
       旧.是否装备 = false;
-      背包插入(主角, 旧, 1);
+      装备回包(旧);
       delete 服装槽[槽];
       找到 = true;
     } else {
@@ -17602,14 +18542,24 @@ function 处理装备请求(数据) {
       if (idx >= 0) {
         const 旧 = 装备槽[idx];
         旧.是否装备 = false;
-        背包插入(主角, 旧, 1);
+        装备回包(旧);
         装备槽.splice(idx, 1);
         找到 = true;
       }
     }
     if (!找到) { 记结果(顶层, '装备结果', '未装备'); 派.装备请求 = null; return; }
     记结果(顶层, '装备结果', '成功');
-    记日志(顶层, '卸下', 请求.物品名, null, 槽 || '', '成功');
+    记日志(顶层, '卸下', 请求.物品名, null, 记录目标(槽 || ''), '成功');
+  }
+  if (同伴) {
+    同伴.角色背包 = 持有者.背包;
+    同伴.角色装备 = 持有者.装备;
+    if (回包原件) {
+      const 栏 = 背包栏(持有者);
+      for (const 冻 of 同轮冻结选择?.values() || []) {
+        if (冻.同伴名 === 同伴名 && 栏[冻.序号] === 回包原件) 绑定同行新增装备(冻, 回包原件);
+      }
+    }
   }
   派.装备请求 = null;
 }
@@ -17626,42 +18576,176 @@ function 取申报数(v, 默 = 0) {
   const n = m ? Number(m[0]) : NaN;
   return Number.isFinite(n) ? n : 默;
 }
+// 同名的随身食水先用本人库存。现场另取的同类食水按带来源的名称区分。
+function 食水持有人(请求) {
+  return String(请求?.持有者 || '').trim() || 请求?.目标角色 || '主角';
+}
+function 食水成数(件) {
+  const 余 = Number(件?.食物专属?.剩余成数);
+  return Number.isInteger(余) && 余 > 0 && 余 < 10 ? 余 : 10;
+}
+function 取食水份数(数量) {
+  const n = Number(数量);
+  return Number.isFinite(n) && n > 0 ? Math.max(1, Math.round(n * 10)) / 10 : 1;
+}
+function 本餐取用(数据, 请求, 宿主, 条目, 数量, 转化, 今天) {
+  const 精确 = 值 => Math.round(值 * 1e6) / 1e6;
+  let 待取 = Math.round(数量 * 10), 实吃 = 0, 得Cal = 0, 得ml = 0, 过期率 = 0, 感染者肉 = false;
+  const 效果 = [];
+  for (const 行 of 条目) {
+    if (待取 <= 0) break;
+    const { it: 件, 位置, 槽位 } = 行;
+    const 格 = 食水成数(件), 食 = 件.食物专属 || {};
+    const 取 = Math.min(本餐可用(行) * 10, 待取);
+    if (!(取 > 0)) continue;
+    待取 -= 取;
+    const 整件 = Math.floor(取 / 10), 零头 = Math.min(格, 取 % 10);
+    const 余格 = 零头 > 0 ? 格 - 零头 : 0;
+    实吃 += 整件 * 格 + 零头;
+    const 余值 = 值 => 精确((Number(值) || 0) * 余格 / 格);
+    const 吃下 = 值 => (Number(值) || 0) * (整件 + (零头 ? 1 : 0)) - 余值(值);
+    得Cal += 吃下(食.食物热量) * 转化;
+    得ml += 吃下(食.食物水分) * 转化;
+    过期率 = Math.max(过期率, 食物过期率(件, 今天));
+    感染者肉 ||= 是感染者肉名(件.物品名);
+    if (格 === 10 && Array.isArray(件.状态效果专属) && 件.状态效果专属.length)
+      效果.push({ 名: 件.物品名, 列表: 件.状态效果专属 });
+    const 扣整 = 本餐应扣(行, 整件);
+    if (扣整) 移除物品(宿主, 件.物品名, 件, 位置, 槽位, 扣整);
+    if (!零头) continue;
+    const 需扣 = 本餐应扣(行, 1);
+    if (!余格) {
+      if (需扣) 移除物品(宿主, 件.物品名, 件, 位置, 槽位, 1);
+      continue;
+    }
+    const 栏 = 背包栏(宿主);
+    let 余件 = 件;
+    const 有原件 = !行.已空 && 宿主点选候选(宿主).some(x => x.it === 件);
+    if (!需扣 || (件.是否堆叠 && 件.物品数量 > 1)) {
+      余件 = _.cloneDeep(件);
+      if (需扣) 件.物品数量 -= 1;
+      const 原ID = 件身份(件);
+      if (有原件 || !原ID) {
+        const 新ID = 铸身份令牌(已占身份集(数据));
+        if (有原件 && 新ID) {
+          件._实例ID = 新ID;
+          const 目击 = 数据.角色?.重要角色?.[食水持有人(请求)]?.角色目击物品;
+          const 旧 = asArr(目击).find(v => v.物品名 === 件.物品名 && v.置信度 === '确认' && (!v.实例ID || v.实例ID === 原ID));
+          if (!原ID) 余件._实例ID = 铸身份令牌(已占身份集(数据));
+          if (旧) {
+            旧.实例ID = 件身份(余件);
+            旧.数量 = 1;
+            目击.push({ ...旧, 实例ID: 新ID, 数量: 件.物品数量 });
+          }
+        } else 余件._实例ID = 新ID;
+      }
+      栏.splice(Math.max(0, 栏.indexOf(件)), 0, 余件);
+    }
+    余件.物品数量 = 1;
+    余件.是否堆叠 = false;
+    余件._独立堆叠 = true;
+    余件.物品质量 = 余值(件.物品质量);
+    if (/^(?:未开封|未拆封|密封完好|包装完好|未开启|全新未开封)$/.test(余件.物品状态)) 余件.物品状态 = '已开封';
+    const 原期 = 时间基准ms(食.食物保质期);
+    const 上限 = 今天 + 3 * 86400000;
+    const 期 = Number.isFinite(上限) && (!Number.isFinite(原期) || 原期 > 上限) ? 格式化(上限) : 食.食物保质期;
+    余件.食物专属 = { ...食, 食物热量: 余值(食.食物热量), 食物水分: 余值(食.食物水分), 剩余成数: 余格, 食物保质期: 期 };
+  }
+  return { 实吃: 实吃 / 10, 得Cal: 精确(得Cal), 得ml: 精确(得ml), 过期率, 感染者肉, 效果 };
+}
+function 本轮食水扣量(旧, 新, 请求组, 已扣 = []) {
+  const 人选 = new Map();
+  for (const 请求 of 请求组) {
+    if (!请求?.物品名 && !请求?.实例ID) continue;
+    const 人 = 食水持有人(请求);
+    if (!人选.has(人)) 人选.set(人, []);
+    人选.get(人).push(请求);
+  }
+  const 转入 = new Map();
+  function 其他容器新增(人, 件, 定义) {
+    const 键 = JSON.stringify([人, 定义]);
+    if (转入.has(键)) return 键;
+    const 计数 = d => {
+      let 数 = 0;
+      const 收 = it => {
+        if (it?.物品名 === 件.物品名 && 物品同定义S(it) === 定义) 数 += Number(it.物品数量 ?? 1) || 0;
+      };
+      const 查 = (宿主, 本人) => {
+        for (const x of 宿主点选候选(宿主)) if (!本人 || x.位置 !== '背包') 收(x.it);
+      };
+      查(d.主角, 人 === '主角');
+      for (const 类 of ['重要角色', '路人角色']) for (const [名, 角] of Object.entries(d.角色?.[类] || {}))
+        查({ 背包: 角?.角色背包, 装备: 角?.角色装备 }, 类 === '重要角色' && 人 === 名);
+      for (const 点 of asArr(d.顶层?.地图系统?.储藏点)) asArr(点?.物品栏).forEach(收);
+      return 数;
+    };
+    转入.set(键, Math.max(0, 计数(新) - 计数(旧)));
+    return 键;
+  }
+  for (const [人, 餐] of 人选) {
+    const 栏 = d => 人 === '主角' ? d?.主角?.背包?.物品栏 : d?.角色?.重要角色?.[人]?.角色背包?.物品栏;
+    const 前 = 栏(旧), 后 = 栏(新);
+    if (!Array.isArray(前) || !Array.isArray(后)) continue;
+    前.forEach((件, 序) => {
+      if (!是可食物品(件) || !件.物品名) return;
+      const ID = 件身份(件);
+      if (!餐.some(r => (!r.物品名 || r.物品名 === 件.物品名) && (!r.实例ID || String(r.实例ID).trim() === ID))) return;
+      const 定义 = 物品同定义S(件);
+      const 同件 = x => ID ? 件身份(x) === ID : !件身份(x) && 物品同定义S(x) === 定义;
+      if (!定义 || 前.filter(同件).length !== 1) return;
+      const 现 = 后.filter(同件);
+      if (现.length > 1 || (现.length && 物品同定义S(现[0]) !== 定义)) return;
+      if (!现.length && (ID ? 已占身份集(新).has(ID) : 后.some(x => 物品同定义S(x) === 定义))) return;
+      const 差 = Number(件.物品数量) - (现.length ? Number(现[0].物品数量) : 0);
+      if (!Number.isSafeInteger(差) || 差 <= 0 || 差 > Number(件.物品数量)) return;
+      const 键 = 其他容器新增(人, 件, 定义), 交出 = Math.min(差, 转入.get(键));
+      转入.set(键, 转入.get(键) - 交出);
+      if (差 <= 交出) return;
+      const 旧记 = 已扣.find(x => x.人 === 人 && x.ID === ID && x.定义 === 定义);
+      if (旧记) 旧记.余 += 差 - 交出;
+      else 已扣.push({ 人, ID, 定义, 序, 件, 扣后: Number(件.物品数量) - 差, 余: 差 - 交出 });
+    });
+  }
+  return 已扣;
+}
+function 本餐候选(宿主, 请求, 已扣) {
+  const 候选 = 宿主点选候选(宿主);
+  for (const 记 of 已扣 || []) {
+    if (记.余 <= 0 || 记.人 !== (食水持有人(请求)) || (请求.物品名 && 记.件.物品名 !== 请求.物品名)) continue;
+    const 行 = 候选.find(x => x.位置 === '背包' && 件身份(x.it) === 记.ID && 物品同定义S(x.it) === 记.定义);
+    if (行) 行.预扣 = 记;
+    else 候选.splice(Math.min(记.序, 候选.filter(x => x.位置 === '背包').length), 0, { it: 记.件, 位置: '背包', 预扣: 记, 已空: true });
+  }
+  return 候选.sort((a, b) => Number(食水成数(b.it) < 10) - Number(食水成数(a.it) < 10));
+}
+function 本餐可用(行) {
+  return (行.预扣?.余 || 0) + (行.已空 ? 0 : 行.it.是否堆叠 ? Number(行.it.物品数量) || 0 : 1);
+}
+function 本餐应扣(行, 份) {
+  const 抵 = Math.min(行.预扣?.余 || 0, 份);
+  if (抵) 行.预扣.余 -= 抵;
+  return 份 - 抵;
+}
+function 饮食取自随身(数据, 请求, 同批, 已扣) {
+  const 名 = 请求?.物品名;
+  if (!名) return false;
+  const 人 = 食水持有人(请求);
+  const 键 = 同批 && JSON.stringify([人, 名]);
+  if (同批?.has(键)) return true;
+  const 宿主 = 人 === '主角' ? 数据.主角 : 归属持有宿主({ 类型: '角色', 对象: 数据.角色?.重要角色?.[人] }).容器;
+  const 有货 = 本餐候选(宿主, 请求, 已扣).some(({ it }) => it.物品名 === 名 && 是可食物品(it)
+    && (!it.是否堆叠 || Number(it.物品数量) > 0));
+  if (有货) 同批?.add(键);
+  return 有货;
+}
 function 是环境来源(v) {
   const 首 = Array.isArray(v) ? v[0] : v;
   return /环境|野外|外界|场外|場外|户外|露天|室外|自然/.test(String(首 || ''));
 }
-function 持有同名食物(持有者, 名) {
-  if (!持有者 || !名) return false;
-  const 可食 = (e) => !!(e && e.物品名 === 名 && e.食物专属);
-  for (const e of 背包栏(持有者)) if (可食(e)) return true;                       // 主角 背包.物品栏
-  const 角包 = (持有者.角色背包 && Array.isArray(持有者.角色背包.物品栏)) ? 持有者.角色背包.物品栏 : [];
-  for (const e of 角包) if (可食(e)) return true;                                 // 同伴 角色背包.物品栏
-  if (槽位同名详情(持有者, 名).some(x => x && x.it && x.it.食物专属)) return true; // 主角 装备/服装槽
-  const 角装 = 持有者.角色装备;                                                    // 同伴 角色装备（装备槽位+服装槽位）
-  if (角装) {
-    for (const 槽 of [角装.装备槽位, 角装.服装槽位]) {
-      if (Array.isArray(槽)) { for (const e of 槽) if (可食(e)) return true; }
-      else if (槽 && typeof 槽 === 'object') { for (const k of Object.keys(槽)) if (可食(槽[k])) return true; }
-    }
-  }
-  return false;
+function 是可食物品(it) {
+  return !!it && !it.制作专属 && (it.物品类型 === '食物' || !!it.食物专属);
 }
 function 是感染者肉名(名) { const t = String(名 || ''); return /感染|秽行|尸|凶搏/.test(t) && /肉/.test(t); }
-/* 场外进食必须有现实条件——
- 饮水=场景有水；食用=水域 / 庇护所营地聚落 / 篝火在燃（大锅饭）任一。机械判据与 制作环境满足 的「水边/火边」同源
- 其余叙事条件不机械拦截；门控不通过 → 结果「环境不满足」（不静默按场外结算，防零成本刷满）。 */
-function 环境有水(顶层) {
-  return 结构化环境属性集(顶层?.附加环境).includes('水边');
-}
-function 场外进食可行(顶层, 操作) {
-  if (环境有水(顶层)) return true;
-  if (操作 === '饮水') return false; // 喝水必须有水
-  if (顶层?.情境标志?.处于庇护所 === true) return true;
-  if (/庇护所|营地|聚落|据点|村落|食堂|厨房/.test(String(顶层?.地点 || ''))) return true;
-  const 附环 = Array.isArray(顶层?.附加环境) ? 顶层.附加环境 : [];
-  if (结构化环境属性集(附环).includes('火边')) return true;
-  return false;
-}
 /** 桥接口异常保护：跨脚本接口抛错不得中断整轮结算（否则请求残留 + 后续处理器全丢） */
 function 安全加成聚合(顶层, 目标) {
   try { return 加成聚合(顶层.成就系统?.成就库, 目标) || {}; } catch (e) { return {}; }
@@ -17676,7 +18760,7 @@ const 同伴机械基准 = { 能量: 3000, 水分: 3000, 精神: 100 };
 function 同伴数值(宿主, 键, 回写 = true) {
   const 名 = '角色' + 键;
   const 原 = 宿主 ? 宿主[名] : undefined;
-  const 数 = Number(原);
+  const 数 = typeof 原 === 'number' || (typeof 原 === 'string' && 原.trim()) ? Number(原) : NaN;
   if (Number.isFinite(数)) return 数;
   const 基准 = 同伴机械基准[键];
   if (回写 && 宿主 && typeof 宿主 === 'object') 宿主[名] = 基准;
@@ -17688,32 +18772,42 @@ function 饮食转化(顶层) {
   return 1 + Math.max(-100, 率) / 100;
 }
 /** 食物致病判定（背包与环境两条路径共用）：过期率 + 感染者肉名模式加算 → 登记疾病并同步 状态.腹 */
-function 食物致病(顶层, 主角, 吃过期率, 感染者肉, 今天) {
+function 食物过期率(物品, 今天) {
+  const 保质期 = 物品.食物专属?.食物保质期;
+  const 剩余天 = 保质期 ? Math.floor((new Date(保质期).getTime() - 今天) / 86400000) : 0;
+  if (剩余天 <= -30) return 0.9;
+  if (剩余天 <= -8) return 0.6;
+  return 剩余天 < 0 ? 0.3 : 0;
+}
+function 食物致病(顶层, 主角, 吃过期率, 感染者肉, 今天, 同伴 = null) {
+  const 病键 = 同伴 ? '角色疾病' : '疾病';
+  const 状态键 = 同伴 ? '角色状态' : '状态';
+  const 效果键 = 同伴 ? '角色效果状态' : '效果状态';
   let 率 = 吃过期率;
   if (感染者肉) 率 = Math.min(1, 率 + (吃过期率 > 0 ? (吃过期率 >= 0.9 ? 1.0 : (吃过期率 >= 0.6 ? 0.8 : 0.5)) : 0.2));
   if (!(率 > 0) || !(Math.random() < 率)) return;
   const 病名 = Math.random() < 0.5 ? '腹泻' : '食物中毒';
   const 危急度 = 5 + Math.floor(Math.random() * 3); // 危急度 5~7
   const id = `${病名}_${今天}_${Math.floor(Math.random() * 10000)}`;
-  主角.疾病 = 主角.疾病 || {};
-  if (主角.疾病[id]) return;
-  主角.疾病[id] = {
+  const 疾病 = 主角[病键] || (主角[病键] = {});
+  if (疾病[id]) return;
+  疾病[id] = {
     疾病名: 病名, 获得时间: String(顶层?.时间 ?? ''), 危急度, 获得方式: '外部致病因', 部位: '腹',
-    状态: '未治愈', 治愈方式: '自然自愈', 治愈剩余时间: 0,
+    状态: '未治愈', 治愈方式: '药物治疗', 治愈剩余时间: 0,
     描述: `${吃过期率 > 0 ? '过期' : ''}${感染者肉 ? '感染者' : ''}食物致病`,
     健康损失明细: { 触发条件: '持续', 间隔分钟: 30, 每次减少健康值: 1, 作用部位: '腹' },
     状态栏提示: '', _恶化累加: 0,
   };
-  应用已定义疾病恶化规则(主角.疾病[id]); // 同名腹泻与自然腹泻走同一 120/1 规则
-  疾病初始化({ [id]: 主角.疾病[id] }, 顶层?.成就系统?.成就库);
-  const 状态 = 主角.状态 || (主角.状态 = {});
+  应用已定义疾病恶化规则(疾病[id]); // 同名腹泻与自然腹泻走同一 120/1 规则
+  const 状态 = 主角[状态键] || (主角[状态键] = {});
   const 列表 = 状态['腹'] || (状态['腹'] = []);
   if (!列表.includes(病名)) 列表.push(病名);
-  主角.效果状态 = Array.isArray(主角.效果状态) ? 主角.效果状态 : (主角.效果状态 = []);
-  确保腹泻水分效果(id, 主角.疾病[id], 主角.效果状态, '主角', 主角疾病路径(id));
+  const 效果 = asArr(主角[效果键]);
+  主角[效果键] = 效果;
+  确保腹泻水分效果(id, 疾病[id], 效果, 同伴 ? '角色' : '主角', 同伴 ? ['角色', '重要角色', 同伴, '角色疾病', id] : 主角疾病路径(id));
   return { 疾病ID: id, 病名 };
 }
-function 处理饮食请求(数据) {
+function 处理饮食请求(数据, 长时分餐 = false, 已扣 = []) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 主角 = 数据.主角 || (数据.主角 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
@@ -17722,79 +18816,72 @@ function 处理饮食请求(数据) {
   if (请求.数量 != null && String(请求.数量).trim() !== '' && Number.isFinite(Number(请求.数量)) && Number(请求.数量) <= 0) { 记结果(顶层, '饮食结果', '数量不足'); 派.饮食请求 = null; return; }
   /* 叙事→变量通道：来源=环境 = 不经背包的场外进食/饮水（喝河水/吃大锅饭/野果等）。
  数值由解析助手按叙事申报（单份 热量 kcal / 水分 ml），冷代码钳制并按 饮食转化效率 结算；不扣任何物品、不做过期致病判定。 */
-  let 环境 = 是环境来源(请求.来源);
-  /* 防白吃（统一）：来源=环境 且**任一持有者确有同名食物**在身（背包+装备槽+服装槽，跨持有者）
- → 一律回落背包路径照常扣减；只认同名**食物**（同名非食物=容器/杂物，不算实物，不误拦场外进食）。 */
-  if (环境 && String(请求.物品名 || '')) {
-    const 在身 = 持有同名食物(主角, 请求.物品名)
-      || Object.values(数据.角色?.重要角色 || {}).some(同 => 持有同名食物(同, 请求.物品名)); // 跨持有者：同伴在身也算「该物在身」（防同一份口粮被场外重复吃出）
-    if (在身) 环境 = false;
-  }
-  const 环境份 = Math.max(1, Math.min(3, Math.floor(取申报数(请求.数量, 1)))); // 一顿就是一顿：份数上限 3
+  const 同伴名 = 请求.目标角色 === '主角' ? null : 请求.目标角色 || null;
+  const 食用归属键 = 待办归属键({ 目标角色: 同伴名 });
+  const 环境 = 是环境来源(请求.来源) && 引用类型判定(请求.实例ID).种类 === '无' && !饮食取自随身(数据, 请求, null, 已扣);
+  const 申报份 = 取食水份数(请求.数量);
+  const 持有 = 食水持有人(请求);
+  const 取用处 = 持有 === '主角' ? 主角 : 归属持有宿主({ 类型: '角色', 对象: 数据.角色?.重要角色?.[持有] }).容器;
+  const 环境份 = 长时分餐 ? 申报份 : Math.min(3, 申报份);
   /* 显式 0 必须被尊重（冰/蒸馏水等零热量零水分申报）：只有 缺省/null/空 才取默认值，不用 `||` 吞 0。
  单份上限按现实值：食物 ≤800 kcal、水 −500~500 ml（负值=干燥/高盐食物额外消耗水分），总量仍由 能量/水分上限 收口。 */
   // 单份申报：热量 0~800、水分 −500~500（负值=干燥/高盐食物额外消耗水分；进食按单份收口，不套用一日 3000ml 上限）
   const 环境Cal = 环境 ? clamp(取申报数(请求.热量, 请求.操作 === '饮水' ? 0 : 200), 0, 800) : 0;
   const 环境ml = 环境 ? clamp(取申报数(请求.水分, 请求.操作 === '饮水' ? 250 : 80), -500, 500) : 0;
   const 环境名 = String(请求.物品名 || '') || (请求.操作 === '饮水' ? '水源' : '场外食物');
-  if (环境 && !场外进食可行(顶层, 请求.操作)) {
-    const 量0 = Math.max(1, Math.floor(取申报数(请求.数量, 1)));
-    记结果(顶层, '饮食结果', '环境不满足');
-    记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 量0, 请求.目标角色 || null, '环境不满足');
-    if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 量0, null);
-    派.饮食请求 = null;
-    return;
-  }
-  // 同伴进食/饮水（目标角色 非空）——从 角色.重要角色[目标].角色背包 扣物品，补 角色能量/角色水分（主角同口径）
-  const 同伴名 = 请求.目标角色 || null;
+  // 角色饮食：按实际持有位置扣减并更新其角色能量与水分。
   if (同伴名) {
     const 同伴 = 数据.角色?.重要角色?.[同伴名];
     if (!同伴 || typeof 同伴 !== 'object') { 记结果(顶层, '饮食结果', '目标不存在'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, Number(请求.数量) || 1, 同伴名, '目标不存在'); 派.饮食请求 = null; return; }
-    /* 防白吃（同伴侧）：同伴自己背包或**主角在身**（背包/装备槽/服装槽）有同名食物时
- 都不能按“场外”给同伴免费加值——一并回落各自背包路径。 */
-    /* 同伴侧同名判定改走 持有同名食物（含同伴 装备槽/服装槽，不再只扫 角色背包.物品栏）
- 与主角侧同口径；跨持有者（物在主角身上）仍然拦截，防「填了目标角色就白吃」。 */
-    const 主角同名在身 = 持有同名食物(主角, 请求.物品名);
-    const 同伴同名在身 = 持有同名食物(同伴, 请求.物品名) || 主角同名在身;
-    if (环境 && !同伴同名在身) {
+    if (环境) {
       const 转化0 = 饮食转化(顶层);
       同伴.角色能量 = clamp(同伴数值(同伴, '能量') + 环境Cal * 环境份 * 转化0, 0, 3000);
       同伴.角色水分 = clamp(同伴数值(同伴, '水分') + 环境ml * 环境份 * 转化0, 0, 3000);
       记史(顶层, '能量', '进食', 同伴.角色能量, 20, 同伴);
       记史(顶层, '水分', '进食', 同伴.角色水分, 20, 同伴);
       记结果(顶层, '饮食结果', '成功');
+      if (请求.操作 === '食用') {
+        const 新病环 = 食物致病(顶层, 同伴, 0, 是感染者肉名(环境名), 时间基准ms(顶层.时间), 同伴名);
+        发食物新病通知(顶层, 数据, 新病环, 同伴名);
+      }
       记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 环境名, 环境份, 同伴名, '成功');
+      if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 环境份, null, 食用归属键, 请求.实例ID);
       派.饮食请求 = null;
       return;
     }
-    const 同伴栏 = (同伴.角色背包 && Array.isArray(同伴.角色背包.物品栏)) ? 同伴.角色背包.物品栏 : [];
-    const 请求量 = Math.max(1, Math.floor(Number(请求.数量) || 1));
-    const 食条目 = [];
-    for (const e of 同伴栏) if (e && e.物品名 === 请求.物品名 && e.食物专属) 食条目.push(e);
-    if (!食条目.length) { 记结果(顶层, '饮食结果', '物品不存在'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, 同伴名, '物品不存在'); 派.饮食请求 = null; return; }
-    let 总P = 0; for (const e of 食条目) 总P += e.是否堆叠 ? (Number(e.物品数量) || 0) : 1;
+    const 宿主 = 取用处;
+    const 候选 = 本餐候选(宿主, 请求, 已扣);
+    const 选中 = 解析点选行(宿主, '饮食请求', 请求, 候选, null, '', false);
+    const 请求量 = 申报份;
+    const 失败 = 文 => {
+      记结果(顶层, '饮食结果', 文);
+      记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, 同伴名, 文);
+      if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 请求量, null, 食用归属键, 请求.实例ID);
+      派.饮食请求 = null;
+    };
+    if (选中.精确 && 选中.状态 !== '命中') { 失败(引用失败文(选中.状态)); return; }
+    const 同名条目 = 选中.精确
+      ? 候选.filter(x => x.it === 选中.件)
+      : 候选.filter(x => x.it.物品名 === 请求.物品名);
+    if (!同名条目.length) { 失败('物品不存在'); return; }
+    const 食条目 = 同名条目.filter(x => 是可食物品(x.it));
+    if (!食条目.length) { 失败('非食物类'); return; }
+    const 总P = 食条目.reduce((总, 行) => 总 + 本餐可用(行), 0);
     const 取 = Math.max(0, Math.min(请求量, 总P));
-    if (取 <= 0) { 记结果(顶层, '饮食结果', '数量不足'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, 同伴名, '数量不足'); 派.饮食请求 = null; return; }
+    if (取 <= 0) { 失败('数量不足'); return; }
     const 转化 = 饮食转化(顶层);
-    let 剩P = 取, 得Cal = 0, 得ml = 0;
-    const 同伴待入栈 = [];
-    for (const e of 食条目) {
-      if (剩P <= 0) break;
-      const 单 = e.是否堆叠 ? (Number(e.物品数量) || 0) : 1;
-      const 份 = Math.min(单, 剩P);
-      得Cal += (Number(e.食物专属.食物热量) || 0) * 份 * 转化;
-      得ml += (Number(e.食物专属.食物水分) || 0) * 份 * 转化;
-      if (e.食物专属 && Array.isArray(e.状态效果专属) && e.状态效果专属.length) 同伴待入栈.push({ 名: e.物品名 || '', 列表: e.状态效果专属 });
-      栏移除(同伴栏, e, e.物品名, 份);
-      剩P -= 份;
-    }
+    const 今天 = 时间基准ms(顶层.时间);
+    const { 得Cal, 得ml, 过期率, 感染者肉, 效果: 同伴待入栈, 实吃 } = 本餐取用(数据, 请求, 宿主, 食条目, 取, 转化, 今天);
     for (const x of 同伴待入栈) 应用物品效果(同伴, x.名, x.列表, '角色效果状态', true); // 同伴：主角.* 目标映射为 角色.* 且仅标准目标生效
     同伴.角色能量 = clamp(同伴数值(同伴, '能量') + 得Cal, 0, 3000);
     同伴.角色水分 = clamp(同伴数值(同伴, '水分') + 得ml, 0, 3000);
     记史(顶层, '能量', '进食', 同伴.角色能量, 20, 同伴);
     记史(顶层, '水分', '进食', 同伴.角色水分, 20, 同伴);
     记结果(顶层, '饮食结果', '成功');
-    记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 取, 同伴名, '成功');
+    const 新病 = 食物致病(顶层, 同伴, 过期率, 感染者肉, 今天, 同伴名);
+    发食物新病通知(顶层, 数据, 新病, 同伴名);
+    记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 实吃, 同伴名, '成功');
+    if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 取, null, 食用归属键, 请求.实例ID);
     派.饮食请求 = null;
     return;
   }
@@ -17815,66 +18902,38 @@ function 处理饮食请求(数据) {
     }
     记结果(顶层, '饮食结果', '成功');
     记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 环境名, 环境份, null, '成功');
-    登记已结餐次(数据, 环境名, 环境份, 请求.覆盖营养);
-    if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 环境份, null);
+    if (请求.操作 === '食用') 登记已结餐次(数据, 环境名, 环境份, 请求.覆盖营养);
+    if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 环境份, null, 食用归属键, 请求.实例ID);
     派.饮食请求 = null;
     return;
   }
-  const 点食 = 解析点选行(主角, '饮食请求', 请求, 宿主点选候选(主角), null, '', false);
+  const 餐候选 = 本餐候选(取用处, 请求, 已扣);
+  const 点食 = 解析点选行(取用处, '饮食请求', 请求, 餐候选, null, '', false);
   if (点食.精确 && 点食.状态 !== '命中') {
     const 文食 = 引用失败文(点食.状态);
-    const 量食 = Math.max(1, Math.floor(Number(请求.数量) || 1));
+    const 量食 = 申报份;
     记结果(顶层, '饮食结果', 文食); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 量食, null, 文食);
     if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 量食, null, 请求.实例ID);
     派.饮食请求 = null; return;
   }
-  const 找到 = 点食.精确 ? { 物品: 点食.件, 位置: 点食.位置, 槽位: 点食.槽位 } : 找物品(主角, 请求.物品名);
-  const it = 找到.物品;
-  const 请求量 = Math.max(1, Math.floor(Number(请求.数量) || 1));
-  if (!it) { 记结果(顶层, '饮食结果', '物品不存在'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, null, '物品不存在'); if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 请求量, null); 派.饮食请求 = null; return; }
+  const 同名 = 餐候选.filter(x => 点食.精确 ? x.it === 点食.件 : x.it.物品名 === 请求.物品名);
+  const it = 同名[0]?.it;
+  const 请求量 = 申报份;
+  if (!it) { 记结果(顶层, '饮食结果', '物品不存在'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, null, '物品不存在'); if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 请求量, null, 食用归属键, 请求.实例ID); 派.饮食请求 = null; return; }
   // 聚合可食条目（背包 FIFO + 装备/服装槽整件；背包+槽位并存时全部计入）——先聚合再判「非食物类」：
   // 同名多条里首个无 食物专属 的条目不得遮挡后面的可食条目（非食物类只按整名判定）
-  const 条目 = [];
-  if (点食.精确) {
-    if (it.食物专属) 条目.push({ it, 位置: 点食.位置, 槽: 点食.槽位 });
-  } else {
-    for (const e of 背包栏(主角)) if (e && e.物品名 === 请求.物品名 && e.食物专属) 条目.push({ it: e, 位置: '背包', 槽: null });
-    for (const x of 槽位同名详情(主角, 请求.物品名)) if (x.it.食物专属) 条目.push({ it: x.it, 位置: x.位置, 槽: x.槽位 });
-  }
-  if (!条目.length) { 记结果(顶层, '饮食结果', '非食物类'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, null, '非食物类'); if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 请求量, null); 派.饮食请求 = null; return; }
+  const 条目 = 同名.filter(x => 是可食物品(x.it));
+  if (!条目.length) { 记结果(顶层, '饮食结果', '非食物类'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, null, '非食物类'); if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 请求量, null, 食用归属键, 请求.实例ID); 派.饮食请求 = null; return; }
   let 总数 = 0;
-  for (const x of 条目) 总数 += x.it.是否堆叠 ? (Number(x.it.物品数量) || 0) : 1;
-  const 数量 = Math.max(0, Math.min(Math.floor(Number(请求.数量) || 1), 总数)); // 数量钳制（现有语义：只有1份点3份→吃1份报成功）
-  if (数量 <= 0) { 记结果(顶层, '饮食结果', '数量不足'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, null, '数量不足'); if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 请求量, null); 派.饮食请求 = null; return; }
+  for (const x of 条目) 总数 += 本餐可用(x);
+  const 数量 = Math.max(0, Math.min(申报份, 总数)); // 数量钳制（现有语义：只有1份点3份→吃1份报成功）
+  if (数量 <= 0) { 记结果(顶层, '饮食结果', '数量不足'); 记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 请求量, null, '数量不足'); if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 请求量, null, 食用归属键, 请求.实例ID); 派.饮食请求 = null; return; }
   const 成就库 = 顶层.成就系统?.成就库;
   const 能量上限 = 安全能量上限(顶层, '主角.能量上限');
   const 水分上限 = 安全能量上限(顶层, '主角.水分上限');
   const 转化 = 饮食转化(顶层); // 成就 饮食转化效率：食物热量/水分回收加成（下限 −100%）
-  const 待入栈效果 = [];
-  const 今天 = 时间基准ms(顶层.时间); // 宽松基准：写作「2025年9月5日 10:00」等也能解析（NaN 时过期判定自然跳过）
-  let 剩 = 数量, 得Cal = 0, 得ml = 0, 吃过期率 = 0;
-  let 感染者肉 = false;
-  for (const x of 条目) {
-    if (剩 <= 0) break;
-    const e = x.it;
-    const 现 = e.是否堆叠 ? (Number(e.物品数量) || 0) : 1;
-    const 取 = Math.min(现, 剩);
-    if (取 <= 0) continue;
-    剩 -= 取;
-    得Cal += (Number(e.食物专属.食物热量) || 0) * 取 * 转化;
-    得ml += (Number(e.食物专属.食物水分) || 0) * 取 * 转化;
-    const 名 = e.物品名 || '';
-    // 食物型效果物品（如咖啡/冰绿茶）：进食即生效；先收集、扣减循环结束后统一入栈（防扣减抛错留下半成品态）
-    if (e.食物专属 && Array.isArray(e.状态效果专属) && e.状态效果专属.length) 待入栈效果.push({ 名, 列表: e.状态效果专属 });
-    if (是感染者肉名(名)) 感染者肉 = true;
-    const 保质 = e.食物专属.食物保质期 ? new Date(e.食物专属.食物保质期).getTime() : null;
-    const 剩余天 = 保质 != null ? Math.floor((保质 - 今天) / 86400000) : null;
-    if (剩余天 != null && 剩余天 < 0) 吃过期率 = Math.max(吃过期率, 剩余天 <= -30 ? 0.9 : (剩余天 <= -8 ? 0.6 : 0.3)); // 过期 1~7天30% / 8~30天60% / 30天+90%
-    // 扣减（槽位整件移除；背包堆叠减量/非堆叠整件）
-    if (x.位置 && x.位置 !== '背包') 移除物品(主角, e.物品名, e, x.位置, x.槽);
-    else if (e.是否堆叠) { e.物品数量 = 现 - 取; if (e.物品数量 <= 0) 背包移除(主角, e); }
-    else 背包移除(主角, e);
-  }
+  const 今天 = 时间基准ms(顶层.时间);
+  const { 得Cal, 得ml, 过期率: 吃过期率, 感染者肉, 效果: 待入栈效果, 实吃 } = 本餐取用(数据, 请求, 取用处, 条目, 数量, 转化, 今天);
   主角.能量 = clamp((主角.能量 || 0) + 得Cal, 0, 能量上限);
   主角.水分 = clamp((主角.水分 || 0) + 得ml, 0, 水分上限);
   记史(顶层, '能量', '进食', 主角.能量);
@@ -17884,10 +18943,10 @@ function 处理饮食请求(数据) {
   const 新病 = 食物致病(顶层, 主角, 吃过期率, 感染者肉, 今天);
   发食物新病通知(顶层, 数据, 新病);
   记结果(顶层, '饮食结果', '成功');
-  记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 数量, null, '成功');
-  登记已结餐次(数据, String(it.物品名 || 请求.物品名), 数量 - 剩, 请求.覆盖营养);
+  记日志(顶层, 请求.操作 === '饮水' ? '饮水' : '食用', 请求.物品名, 实吃, null, '成功');
+  if (请求.操作 === '食用') 登记已结餐次(数据, String(it.物品名 || 请求.物品名), 实吃, 请求.覆盖营养);
   // 使用待办消费兜底：食用成功 → 扣除对应待办条目（饮水无待办，不消费）
-  if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 数量, null);
+  if (请求.操作 === '食用') 消费使用待办(数据, '食用', 请求.物品名, 数量, null, 食用归属键, 请求.实例ID);
   派.饮食请求 = null;
 }
 
@@ -17911,26 +18970,33 @@ const 操作序列玩家名 = { 生火请求: '生火', 装备请求: '装备', 
 const 操作序列必填 = {
   装备请求: ['物品名'], 使用请求: ['物品名'], 丢弃请求: ['物品名'], 拆分请求: ['物品名'],
   制作请求: ['目标物品名'], 制作标记请求: ['物品名'], 设备开关请求: ['物品名'],
-  储藏点请求: ['操作', '储藏点名'], 赠予请求: ['同伴名'],
+  储藏点请求: ['操作', '储藏点名'],
 };
 const 是普通对象 = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-function 操作序列结构问题(序列) {
+function 操作序列结构问题(步, i) {
+  const 位 = '第' + (i + 1) + '步';
+  if (!是普通对象(步)) return [位 + '：不是对象'];
+  if (步.已拒绝 === true) {
+    const 原因 = Array.isArray(步.原因) ? 步.原因.filter(因 => typeof 因 === 'string' && 因.trim()) : [];
+    return 原因.length ? 原因 : [位 + '：内容不完整或格式不符'];
+  }
+  const 键 = String(步.操作类型 == null ? '' : 步.操作类型).trim();
+  const 玩家名 = 操作序列玩家名[键] || '未知操作';
+  if (!Object.prototype.hasOwnProperty.call(操作序列家族表, 键)) return [位 + '：无法识别的操作类型'];
+  if (!是普通对象(步.请求)) return [位 + '：请求不是对象（' + 键 + '）'];
   const 问题 = [];
-  if (!Array.isArray(序列)) return ['操作序列 不是数组'];
-  序列.forEach((步, i) => {
-    const 位 = '第' + (i + 1) + '步';
-    if (!是普通对象(步)) { 问题.push(位 + '：不是对象'); return; }
-    const 键 = String(步.操作类型 == null ? '' : 步.操作类型).trim();
-    const 玩家名 = 操作序列玩家名[键] || '未知操作';
-    if (!Object.prototype.hasOwnProperty.call(操作序列家族表, 键)) { 问题.push(位 + '：无法识别的操作类型'); return; }
-    if (!是普通对象(步.请求)) { 问题.push(位 + '：请求不是对象（' + 键 + '）'); return; }
-    for (const 名 of (操作序列必填[键] || [])) {
-      const 值 = 步.请求[名];
-      if (typeof 值 !== 'string' || 值.trim() === '') 问题.push(位 + '「' + 玩家名 + '」缺少' + 名);
-    }
-    if (键 === '储藏点请求' || 键 === '赠予请求') { if (!Array.isArray(步.请求.物品) || !步.请求.物品.length) 问题.push(位 + '「' + 玩家名 + '」未给出物品清单'); }
-    if (键 === '制作标记请求' && typeof 步.请求.在制作 !== 'boolean') 问题.push(位 + '「制作」的 在制作 不是布尔值');
-  });
+  for (const 名 of (操作序列必填[键] || [])) {
+    const 值 = 步.请求[名];
+    if (typeof 值 !== 'string' || 值.trim() === '') 问题.push(位 + '「' + 玩家名 + '」缺少' + 名);
+  }
+  if (键 === '赠予请求') {
+    const { 交出, 接收 } = 交接方名(步.请求);
+    if (!交出 || !接收 || 交出 === 接收) 问题.push(位 + '「赠予」交接双方无效');
+  }
+  if ((键 === '储藏点请求' || 键 === '赠予请求') && (!Array.isArray(步.请求.物品) || !步.请求.物品.length)) {
+    问题.push(位 + '「' + 玩家名 + '」未给出物品清单');
+  }
+  if (键 === '制作标记请求' && typeof 步.请求.在制作 !== 'boolean') 问题.push(位 + '「制作」的 在制作 不是布尔值');
   return 问题;
 }
 function 操作序列日志峰值(派) { const L = Array.isArray(派.物品操作日志) ? 派.物品操作日志 : []; let m = 0; for (const x of L) { const n = Number((x && x.序号) || 0); if (n > m) m = n; } return m; }
@@ -18001,7 +19067,7 @@ function 操作序列来源注(令牌, 事件) {
   if (!旧 || typeof 旧 !== 'object') return ['来源未证：事件前基线不可用，未使用重放判重、不宣称只执行一次'];
   return ['来源未证：事件前基线未能在宿主楼层里唯一对应到某一楼页，未使用重放判重、不宣称只执行一次'];
 }
-function 处理操作序列(数据, 事件 = null) {
+function 处理操作序列(数据, 事件 = null, 分笔 = null) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
   // 受控拒绝态（schema 侧结构校验失败的可解析输入态）：明确拒绝、整批零执行、旧槽与其它变量照常
@@ -18014,22 +19080,29 @@ function 处理操作序列(数据, 事件 = null) {
   }
   const 序列 = Array.isArray(派.操作序列) ? 派.操作序列 : null;
   if (!序列 || !序列.length) return false;
-  const 现令牌 = 操作序列批次令牌(数据, 序列, 事件);
+  const 现令牌 = 分笔?.批次 ?? 操作序列批次令牌(数据, 序列, 事件);
   const 来源注 = 操作序列来源注(现令牌, 事件);
   const 上次 = (派.操作序列结果 && typeof 派.操作序列结果 === 'object') ? 派.操作序列结果 : null;
   // 同一批次重复到达（归属与来源两侧都可证才判）：不重复执行破坏性操作，也不吞掉上一笔的逐步记录——
   // 在原记录上追加「本次未执行」注记（不改 已拒绝、不覆盖 步骤），叙事读口会把注记单独输出。
-  if (上次 && 上次.批次 && String(上次.批次) === String(现令牌) && 现令牌.indexOf('?') < 0) {
+  if (!分笔 && 上次 && 上次.批次 && String(上次.批次) === String(现令牌) && 现令牌.indexOf('?') < 0) {
     上次.原因 = (Array.isArray(上次.原因) ? 上次.原因 : []).concat(['同一批次的重复到达：本批次已执行过，本次未执行']).slice(-12);
     派.操作序列 = [];
     try { console.warn('[冷代码] 操作序列重复到达（同批次已执行，本次未执行）：' + 现令牌); } catch (e) { }
     return true;
   }
-  const 问题 = 操作序列结构问题(序列);
+  const 各步问题 = 序列.map(操作序列结构问题);
   const 冲突 = [];
-  if (!问题.length) 序列.forEach((步, i) => { const 键 = String(步.操作类型).trim(); if (派[键] != null) 冲突.push('第' + (i + 1) + '步「' + (操作序列玩家名[键] || '未知操作') + '」与同一轮已有的同类请求重复'); });
-  if (问题.length || 冲突.length) {
-    const 全部 = 问题.concat(冲突);
+  let 轮末制作 = Number.isFinite(派.制作请求?.轮末剩余分钟) ? 派.制作请求 : null;
+  序列.forEach((步, i) => {
+    if (各步问题[i].length) return;
+    const 键 = String(步.操作类型).trim();
+    if (派[键] != null && !(键 === '制作请求' && 轮末制作)) {
+      冲突.push('第' + (i + 1) + '步「' + (操作序列玩家名[键] || '未知操作') + '」与同一轮已有的同类请求重复');
+    }
+  });
+  if (冲突.length) {
+    const 全部 = 冲突.concat(各步问题.flat());
     派.操作序列结果 = { 批次: 现令牌, 时间: 顶层.时间 || null, 已拒绝: true, 已反馈: false, 原因: 全部.slice(0, 12).concat(来源注), 步骤: [] };
     派.操作序列 = [];
 
@@ -18038,16 +19111,37 @@ function 处理操作序列(数据, 事件 = null) {
   }
   const 批次 = 现令牌;
   const 步骤 = [];
+  const 同批食水 = 分笔?.食水 ?? new Set();
   序列.forEach((步, i) => {
-    const 键 = String(步.操作类型).trim();
+    const 键 = String(步?.操作类型 ?? '').trim();
+    const 序号 = (分笔?.偏移 ?? 0) + i + 1;
+    const 身份 = 批次 + '-S' + 序号;
+    if (各步问题[i].length) {
+      步骤.push({ 身份, 序号, 操作类型: 键, 判定: '失败：' + 各步问题[i].join('；'), 逐项: [], 结果: [], 日志: [], 异常: null });
+      return;
+    }
     const 前日志 = 操作序列日志峰值(派);
     const 前结果 = 操作序列结果快照(派);
     try { 派.逐项回执 = []; } catch (e) { }
-    let 异常 = null;
-    try { 派[键] = 步.请求; 操作序列家族表[键](数据); } catch (e) { 异常 = String((e && e.message) || e); }
+    let 异常 = null, 已完工 = false;
+    try {
+      // 分餐途中库存耗尽，余下份数仍按原来的来源处理。
+      派[键] = 键 === '饮食请求' && 饮食取自随身(数据, 步.请求, 同批食水, 事件?.已扣食水) && 是环境来源(步.请求.来源)
+        ? { ...步.请求, 来源: '背包' } : 步.请求;
+      if (键 === '制作请求' && Number.isFinite(步.请求?.轮末剩余分钟)) {
+        if (轮末制作?.目标物品名 === 步.请求.目标物品名) 轮末制作 = null;
+        if (数据.主角?.生命状态 === '存活' && Number(数据.主角.健康) > 0) 已完工 = 处理制作请求(数据, true) === true;
+      }
+      else if (键 === '制作标记请求') 处理制作标记请求(数据, 叙事制作请求(事件, '操作序列', 序列));
+      else if (键 === '饮食请求') 处理饮食请求(数据, !!分笔, 事件?.已扣食水);
+      else 操作序列家族表[键](数据);
+    } catch (e) { 异常 = String((e && e.message) || e); }
     // 提交期异常会留下前缀修改：按「实际前缀 + 未执行尾部」如实补记逐项（不回滚、不伪称整笔零修改）
     if (异常) { try { 逐项收尾对账(派, 键, 步.请求 && 步.请求.物品, 异常); } catch (e2) { } }
-    try { if (派[键] != null) 派[键] = null; } catch (e) { }
+    try {
+      if (键 === '制作请求' && 轮末制作) 派[键] = 轮末制作;
+      else if (派[键] != null) 派[键] = null;
+    } catch (e) { }
     const 后日志 = (Array.isArray(派.物品操作日志) ? 派.物品操作日志 : []).filter(x => Number((x && x.序号) || 0) > 前日志).map(x => ({ 序号: x.序号, 操作: x.操作, 物品名: x.物品名, 数量: x.数量 == null ? null : x.数量, 目标: x.目标 == null ? null : x.目标, 结果: String((x && (x.结果 || x.码)) || '') }));
     const 结果 = [];
     for (const k of 操作序列结果键) {
@@ -18055,13 +19149,13 @@ function 处理操作序列(数据, 事件 = null) {
       if (后号 && String(后号) !== String(前.号)) 结果.push({ 键: k, 值: 后值, 回执ID: 后号 });
       else if (JSON.stringify(后值) !== JSON.stringify(前.值) && 结果值非空(后值)) 结果.push({ 键: k, 值: 后值, 回执ID: 后号 });
     }
-    let 判定 = '无回执';
+    let 判定 = 已完工 ? '成功' : '无回执';
     if (异常) 判定 = '异常：' + 异常;
-    else if (结果.some(r => /成功/.test(String(r.值)))) 判定 = '成功';
-    else if (结果.length) 判定 = '非成功：' + 结果.map(r => String(r.值)).join('／');
+    else if (结果.some(r => typeof r.值 === 'string' ? /成功/.test(r.值) : r.值?.成功 === true)) 判定 = '成功';
+    else if (结果.length) 判定 = '非成功：' + 结果.map(r => 结果行文(r.键, r.值).结论 || '失败').join('／');
     else if (后日志.some(l => /成功/.test(String(l.结果)))) 判定 = '成功（日志）';
     else if (后日志.length) 判定 = '非成功（日志）：' + 后日志.map(l => String(l.结果)).join('／');
-    else 判定 = '无回执（该步骤未产生结果或日志）';
+    else if (!已完工) 判定 = '无回执（该步骤未产生结果或日志）';
     const 逐项 = Array.isArray(派.逐项回执) ? 派.逐项回执.slice() : [];
     try { 派.逐项回执 = []; } catch (e) { }
     if (逐项.length) {
@@ -18069,18 +19163,222 @@ function 处理操作序列(数据, 事件 = null) {
       const 败 = 逐项.filter(x => x.结果 !== '成功');
       判定 = 成.length && !败.length ? '成功' : (成.length ? '部分成功：' + 败.map(x => x.物品名 + '（' + (x.原因 || '失败') + '）').join('、') : '失败：' + 败.map(x => x.物品名 + '（' + (x.原因 || '失败') + '）').join('、'));
     }
-    步骤.push({ 身份: 批次 + '-S' + (i + 1), 序号: i + 1, 操作类型: 键, 判定: 判定, 逐项: 逐项, 结果: 结果, 日志: 后日志, 异常: 异常 });
+    步骤.push({ 身份, 序号, 操作类型: 键, 判定: 判定, 逐项: 逐项, 结果: 结果, 日志: 后日志, 异常: 异常 });
   });
   派.操作序列结果 = { 批次: 批次, 时间: 顶层.时间 || null, 已拒绝: false, 已反馈: false, 原因: 来源注.slice(), 步骤: 步骤 };
   派.操作序列 = [];
 
   return true;
 }
+const 长时作息起算毫秒 = 24 * 60 * 60000;
+function 睡眠归时(起, 止, 申报, 推演 = true, 整段睡眠 = false) {
+  if (!(止 > 起)) return [];
+  const 实起 = 时间基准ms(申报?.开始), 实止 = 时间基准ms(申报?.结束);
+  const 实报 = 实止 > 实起;
+  const 段 = [];
+  const 收录 = (开始, 结束, 自动) => {
+    const a = Math.max(起, 开始), b = Math.min(止, 结束);
+    if (b > a) 段.push({ 开始: a, 结束: b, 自动 });
+  };
+  if (实报) 收录(实起, 实止, false);
+  if (!推演 || 申报?.保持清醒 === true) return 段;
+  const 时长 = 止 - 起;
+  if (时长 < 长时作息起算毫秒 && (实报 || 整段睡眠)) return 段;
+  const 自动额度 = Math.max(0, (时长 - 4 * 3600000) * 2);
+  if (!自动额度) return 段;
+  const 夜晚 = new Date(起);
+  夜晚.setHours(12, 0, 0, 0);
+  if (+夜晚 > 起) 夜晚.setDate(夜晚.getDate() - 1);
+  while (+夜晚 < 止) {
+    const 次日 = new Date(+夜晚);
+    次日.setDate(次日.getDate() + 1);
+    // 已知实际入睡的夜晚用实际经过。其余夜晚按日历安排，变动可在重算时重现。
+    if (!实报 || 实止 <= +夜晚 || 实起 >= +次日) {
+      const 指纹 = parseInt(操作序列短指纹(格式化(+夜晚).slice(0, 10)).split('-').at(-1), 36);
+      const 入睡偏移 = 指纹 % 61 - 30;
+      const 睡眠分钟 = 450 + Math.floor(指纹 / 61) % 61;
+      const 开始 = +夜晚 + (10 * 60 + 入睡偏移) * 60000;
+      收录(开始, Math.min(开始 + 睡眠分钟 * 60000, Math.max(开始, 起) + 自动额度), true);
+    }
+    夜晚.setTime(+次日);
+  }
+  return 段.sort((a, b) => a.开始 - b.开始);
+}
+function 当前不宜睡眠(顶) {
+  const 标签 = 顶?.行动标签;
+  return 战斗中判定(顶) || hasTag(标签, '潜行') || hasTag(标签, '奔跑')
+    || 顶?.情境标志?.潜行中 === true || 顶?.情境标志?.驻留条件 === '危险';
+}
+function 取当前睡段(计划, 时刻) { return 计划.find(段 => 段.开始 <= 时刻 && 时刻 < 段.结束); }
+function 下一睡眠边界(计划, 时刻) {
+  return 计划.flatMap(段 => [段.开始, 段.结束]).find(点 => 点 > 时刻) ?? Infinity;
+}
+function 归时中点饮食(起, 止, 计划) {
+  const 中 = 起 + (止 - 起) / 2;
+  const 睡 = 取当前睡段(计划, 中);
+  if (!睡) return 中;
+  return 睡.结束 < 止 ? 睡.结束 : 睡.开始 > 起 ? 睡.开始 - 1000 : 中;
+}
+// 长时饮食按申报次序铺在清醒时段，各笔在自己的时段内稳定错开，重算使用同样的时点。
+function 长时分笔饮食(序列, 起, 止, 睡眠) {
+  if (!(止 - 起 >= 长时作息起算毫秒) || !Array.isArray(序列) || !序列.some(步 => 步?.操作类型 === '饮食请求')) return [];
+  // 连续申报的多份食水按比例穿插，其他动作保留在相邻两段饮食之间。
+  // 分点数按经过时间控制，超出时合并相邻份数，不截掉总量。
+  const 原序列 = 序列;
+  const 上限 = Math.ceil((止 - 起) / 10800000);
+  const 展开 = [], 餐组 = [];
+  let 餐数 = 0;
+  const 收餐 = () => {
+    餐组.sort((甲, 乙) => 甲.比例 - 乙.比例);
+    for (const 项 of 餐组) 展开.push(项.步);
+    餐数 += 餐组.length;
+    餐组.length = 0;
+  };
+  for (const 步 of 原序列) {
+    if (步?.操作类型 !== '饮食请求') { 收餐(); 展开.push(步); continue; }
+    const 份 = Number(步.请求?.数量);
+    if (!(份 > 1 && Number.isSafeInteger(份))) { 餐组.push({ 步, 比例: 0.5 }); continue; }
+    const 次 = Math.min(上限, 份);
+    for (let i = 0; i < 次; i++) {
+      const 数量 = Math.floor(份 / 次) + (i < 份 % 次 ? 1 : 0);
+      餐组.push({ 步: { ...步, 请求: { ...步.请求, 数量 } }, 比例: (i + 0.5) / 次 });
+    }
+  }
+  收餐();
+  序列 = 展开;
+  if (序列.length < 2) return [];
+  const 清醒 = [];
+  let 上一醒点 = 起;
+  for (const { 开始, 结束 } of 睡眠) {
+    if (开始 > 上一醒点) 清醒.push([上一醒点, 开始]);
+    上一醒点 = Math.max(上一醒点, 结束);
+  }
+  if (止 > 上一醒点) 清醒.push([上一醒点, 止]);
+  if (!清醒.length) 清醒.push([起, 止]);
+  const 醒着毫秒 = 清醒.reduce((总, [始, 终]) => 总 + 终 - 始, 0);
+  const 批 = { 序列, 原序列, 结果: null, 重复: false };
+  let 餐号 = 0, 上次 = 起;
+  return 序列.map((步, 偏移) => {
+    if (步?.操作类型 !== '饮食请求') return { 批, 偏移, ms: 上次 };
+    const 指纹 = 操作序列短指纹([起, 止, 餐号, 步]);
+    const 份 = 0.25 + parseInt(指纹.split('-').at(-1), 36) / 2 ** 33;
+    let 相对时点 = Math.floor(醒着毫秒 / 1000 * (餐号++ + 份) / 餐数) * 1000;
+    for (const [始, 终] of 清醒) {
+      if (相对时点 < 终 - 始) { 上次 = 始 + 相对时点; return { 批, 偏移, ms: 上次 }; }
+      相对时点 -= 终 - 始;
+    }
+    return { 批, 偏移, ms: 清醒.at(-1)[1] - 1000 };
+  });
+}
+function 签名饮食列表(plan) {
+  return asArr(plan?.events).flatMap(({ entry }) => {
+    const 键 = entry.路径.join('.');
+    if (键 === '顶层._派生.饮食请求') return [entry.值];
+    return 键 === '顶层._派生.操作序列' ? asArr(entry.值).filter(x => x?.操作类型 === '饮食请求').map(x => x.请求) : [];
+  });
+}
+function 签名长时分笔饮食(数据, plan, 睡眠) {
+  const 起 = 时间基准ms(plan.baseTime), 止 = 时间基准ms(plan.endTime);
+  if (止 - 起 < 长时作息起算毫秒) return [];
+  const 派 = 数据.顶层._派生;
+  const 事件 = plan.events.find(e => e.entry.时刻 === null && e.entry.路径.length === 3 && e.entry.路径[0] === '顶层'
+    && e.entry.路径[1] === '_派生' && (e.entry.路径[2] === '饮食请求' ||
+      (e.entry.路径[2] === '操作序列' && asArr(e.entry.值).some(步 => 步?.操作类型 === '饮食请求'))));
+  const 键 = 事件?.entry.路径[2], 请求 = 派?.[键];
+  if (!请求 || !_.isEqual(事件.entry.值, 请求)) return [];
+  if (派.饮食请求 && asArr(派.操作序列).some(步 => 步?.操作类型 === '饮食请求')) return [];
+  const 分点 = 长时分笔饮食(键 === '操作序列' ? 请求 : [{ 操作类型: 键, 请求 }], 起, 止, 睡眠);
+  delete 派[键];
+  return 分点.length ? 分点.map(分笔 => ({ time: 格式化(分笔.ms), 分笔 }))
+    : [{ time: 格式化(归时中点饮食(起, 止, 睡眠)), 键, 请求 }];
+}
+function 结算签名餐点(数据, 餐点, 旧数据) {
+  const 事件 = { 有事件: true, 旧数据, 已扣食水: 签名食水扣量 };
+  if (餐点.分笔) 消费长时分笔饮食(数据, 餐点.分笔, 事件);
+  else {
+    数据.顶层._派生[餐点.键] = 餐点.请求;
+    处理即时请求(数据, 事件, false);
+  }
+}
+function 消费长时分笔饮食(数据, 分点, 事件) {
+  const { 批, 偏移 } = 分点;
+  const 派 = 数据.顶层._派生;
+  if (!偏移) {
+    const 批次 = 操作序列批次令牌(数据, 批.原序列, 事件);
+    const 上次 = 派.操作序列结果;
+    if (上次?.批次 === 批次 && !批次.includes('?')) {
+      批.重复 = true;
+      上次.原因 = asArr(上次.原因).concat('同一批次的重复到达：本批次已执行过，本次未执行').slice(-12);
+      return;
+    }
+    批.结果 = { 批次, 时间: 数据.顶层.时间, 已拒绝: false, 已反馈: false, 原因: [], 步骤: [] };
+  }
+  if (批.重复) return;
+  派.操作序列 = [批.序列[偏移]];
+  处理操作序列(数据, 事件, { 批次: 批.结果.批次, 偏移, 食水: 批.食水 ??= new Set() });
+  const 步结果 = 派.操作序列结果;
+  批.结果.原因 = [...new Set(批.结果.原因.concat(asArr(步结果?.原因)))].slice(-12);
+  批.结果.步骤.push(...asArr(步结果?.步骤));
+  派.操作序列结果 = 批.结果;
+}
+
 // 同轮选择冻结（仅内存，不落 stat_data、不动 schema）：事件入口先把「按序号选中的件」解析成对象引用，
 // 供同一事件内后续的 储藏点存入/赠予 使用——防同轮前置步骤（装备、丢弃、取回）移动下标后把请求落到别的同名件。
 // 三态：①捕获到件（引用仍在背包即命中）②捕获时该序号无此件（明确失败，绝不落到别的件）③入口未捕获（含事件中途生成的请求）→ 实时定位。
 // 作用域仅本事件：由 处理即时请求 的 finally 恢复外层上下文（异常出口同样清空）；跨等待期不在覆盖范围内。
 let 同轮冻结选择 = null;
+function 同行装备选择族(名) { return '同行装备' + JSON.stringify(名); }
+function 装备目标同伴名(请求) {
+  const 名 = typeof 请求?.目标角色 === 'string' ? 请求.目标角色.trim() : '';
+  return 名 === '主角' ? '' : 名;
+}
+function 同行装备角色(数据, 名) {
+  const 表 = 数据.角色?.重要角色;
+  return 表 && Object.hasOwn(表, 名) ? 表[名] : null;
+}
+function 同行装备容器(数据, 名) {
+  const 角色 = 同行装备角色(数据, 名);
+  return [asArr(角色?.角色背包?.物品栏), asArr(角色?.角色装备?.装备槽位), 角色?.角色装备?.服装槽位 || {}];
+}
+function 同行原件位置(容器, 件) {
+  if (!件) return null;
+  for (const [组, 栏] of 容器.entries()) {
+    const 位 = Object.keys(栏).find(键 => 栏[键] === 件);
+    if (位 !== undefined) return { 组, 位 };
+  }
+  return null;
+}
+function 绑定同行新增装备(冻, 件) {
+  if (!冻.待入包 || 件?.物品名 !== 冻.物品名) return;
+  冻.件 = 件;
+  冻.待入包 = false;
+}
+// 副本提交按位置同步。按副本中的原件引用重新绑定，避免删掉前一项后沿用被覆盖的真件引用。
+function 跟随同行装备副本(真, 副, 赠予目标 = '') {
+  const 栏位 = new Map();
+  const 跟随 = [];
+  for (const 冻 of 同轮冻结选择?.values() || []) {
+    if (!冻.同伴名) continue;
+    if (!栏位.has(冻.同伴名)) {
+      const 原容器 = 同行装备容器(真, 冻.同伴名);
+      栏位.set(冻.同伴名, { 原容器, 副容器: 同行装备容器(副, 冻.同伴名) });
+    }
+    const { 原容器, 副容器 } = 栏位.get(冻.同伴名);
+    const 原位置 = 同行原件位置(原容器, 冻.件);
+    const 副件 = 原位置 ? 副容器[原位置.组][原位置.位] : null;
+    const 待收 = 冻.待入包 && 冻.同伴名 === 赠予目标 && 冻.序号 >= 原容器[0].length;
+    if (副件 || 待收) 跟随.push({ 冻, 副件, 待收 });
+  }
+  return () => {
+    for (const { 冻, 副件, 待收 } of 跟随) {
+      const 新容器 = 同行装备容器(真, 冻.同伴名);
+      if (副件) {
+        const 现位置 = 同行原件位置(同行装备容器(副, 冻.同伴名), 副件);
+        冻.件 = 现位置 ? 新容器[现位置.组][现位置.位] : null;
+      } else if (待收) 绑定同行新增装备(冻, 新容器[0][冻.序号]);
+    }
+  };
+}
 function 冻结同轮选择(数据) {
   const 主角 = (数据 && 数据.主角) || {};
   const 顶层 = (数据 && 数据.顶层) || {};
@@ -18112,11 +19410,32 @@ function 冻结同轮选择(数据) {
       表.set(键, { 捕获: true, 件: 背包精确取(主角, r.物品名, Number(r.序号)) || null }); // 捕获时不存在也登记 → 后续明确失败
     }
   };
+  const 收同行装备 = 请 => {
+    const 同伴名 = 装备目标同伴名(请);
+    if (!同伴名 || 请?.操作 !== '装备' || !请.物品名 || 请.序号 == null || 引用类型判定(请.实例ID).种类 !== '无') return;
+    const 序号 = Number(请.序号);
+    if (!Number.isInteger(序号) || 序号 < 0) return;
+    const 键 = 同行装备选择族(同伴名) + '|' + 请.物品名 + '@' + 序号;
+    if (表.has(键)) return;
+    const 件 = asArr(同行装备角色(数据, 同伴名)?.角色背包?.物品栏)[序号];
+    const 命中 = 件?.物品名 === 请.物品名;
+    表.set(键, { 捕获: true, 件: 命中 ? 件 : null, 同伴名, 序号, 物品名: 请.物品名, 待入包: !命中 });
+  };
+  收同行装备(派.装备请求);
   const 存 = 派.储藏点请求;
   收('储藏点请求', 存 && String(存.操作) === '存入' ? 存.物品 : null);
   收取回(存);
-  const 赠 = 派.赠予请求;
-  收('赠予请求', 赠 ? 赠.物品 : null);
+  const 收交接 = 请 => {
+    const 名 = 交接方名(请).交出;
+    const 来源 = { 背包: { 物品栏: 交接来源栏(数据, 名) } };
+    const 族 = 交接选择族(名);
+    for (const r of asArr(请?.物品)) {
+      if (!r?.物品名 || r.序号 == null || 引用类型判定(r.实例ID).种类 !== '无') continue;
+      const 键 = 族 + '|' + r.物品名 + '@' + Number(r.序号);
+      if (!表.has(键)) 表.set(键, { 捕获: true, 件: 背包精确取(来源, r.物品名, Number(r.序号)) || null, 交出方: 名 });
+    }
+  };
+  收交接(派.赠予请求);
   // 同轮完整顺序（操作序列）里的步骤请求同样按序号冻结：序列每一步在执行时才装进 派[键]，
   // 入口此刻读顶层单槽读到的是 null，不在此收拢就会退化成实时下标定位（同轮移位后改抓别件）。
   for (const 步 of (Array.isArray(派.操作序列) ? 派.操作序列 : [])) {
@@ -18125,7 +19444,8 @@ function 冻结同轮选择(数据) {
     const 请 = 步.请求;
     if (!请 || typeof 请 !== 'object') continue;
     if (键 === '储藏点请求') { 收('储藏点请求', String(请.操作) === '存入' ? 请.物品 : null); 收取回(请); }
-    else if (键 === '赠予请求') 收('赠予请求', 请.物品);
+    else if (键 === '赠予请求') 收交接(请);
+    else if (键 === '装备请求') 收同行装备(请);
   }
   return 表.size ? 表 : null;
 }
@@ -18154,7 +19474,7 @@ function 解析取回序号选择(储藏点名, 点栏, 名, 序号) {
   const it = Array.isArray(点栏) ? 点栏[Number(序号)] : null;
   return { 状态: '未捕获', 件: (it && it.物品名 === 名) ? it : null };
 }
-function 冷原处理即时请求(数据, 事件 = null) {
+function 冷原处理即时请求(数据, 事件 = null, 校验制作 = true) {
   维护铜毒状态(数据);
   const 外层冻结 = 同轮冻结选择; // 重入保护：本函数可经 结算 被嵌套调用，内层出口恢复外层上下文
   同轮冻结选择 = 冻结同轮选择(数据); // 事件入口先冻结按序号的选择（必须在任何会移动下标的步骤之前）
@@ -18167,15 +19487,18 @@ function 冷原处理即时请求(数据, 事件 = null) {
   跑处理器('处理生火请求', () => 处理生火请求(数据));
   // 装备/饮食请求（装备=状态栏即时；饮食=叙事确认型经解析助手转请求，立即生效）
   跑处理器('处理装备请求', () => 处理装备请求(数据));
-  跑处理器('处理饮食请求', () => 处理饮食请求(数据));
+  跑处理器('处理饮食请求', () => 处理饮食请求(数据, false, 事件?.已扣食水));
   跑处理器('处理营养补记', () => 处理营养补记(数据));
   // 洗澡（叙事驱动：健康 +2 / 冷却 12 小时）
   跑处理器('处理洗澡请求', () => 处理洗澡请求(数据));
   // 物品机制扩展：设备开关/换电池、效果物品使用、制作开始/取消/标记（立即生效）
   跑处理器('处理设备请求', () => 处理设备请求(数据));
   跑处理器('处理使用请求', () => 处理使用请求(数据));
+  处理创伤救治请求(数据);
+  结算已抑制疾病(数据);
   跑处理器('处理制作请求', () => 处理制作请求(数据));
-  跑处理器('处理制作标记请求', () => 处理制作标记请求(数据));
+  跑处理器('处理制作标记请求', () => 处理制作标记请求(数据,
+    叙事制作请求(事件, '制作标记请求', 数据.顶层?._派生?.制作标记请求)));
   // 状态栏物品栏交互（第一期）：充电标记、丢弃、拆分（立即生效）
   跑处理器('处理充电请求', () => 处理充电请求(数据));
   跑处理器('处理丢弃请求', () => 处理丢弃请求(数据));
@@ -18183,19 +19506,59 @@ function 冷原处理即时请求(数据, 事件 = null) {
   // 状态栏物品栏交互（第三期）：储藏点、赠予（立即生效）
   跑处理器('处理储藏点请求', () => 处理储藏点请求(数据));
   跑处理器('处理赠予请求', () => 处理赠予请求(数据));
+  if (校验制作) 清不满足的制作标记(数据);
   } finally {
     同轮冻结选择 = 外层冻结; // 正常结束与处理器抛错都不把本事件的捕获引用带出事件
   }
 }
 
-function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = null, 本段起时 = null) {
+function 普通时间结算(数据, 起点, 分钟, 区间, 事件, 结算段 = 结算) {
+  const 顶层 = 数据.顶层, 标签 = 顶层.行动标签, 轮末 = 顶层.时间;
+  const 起 = 时间基准ms(起点), 止 = 时间基准ms(轮末);
+  const 外部补给 = 事件?.长时补给 ?? (分钟 >= 24 * 60 ? {} : null);
+  const 派 = 顶层._派生;
+  if (派?.跳跃补给) {
+    if (外部补给) Object.assign(外部补给, 跳跃补给许可(派.跳跃补给, !!事件?.剧情移动?.在途 || !!事件?.正在赶路));
+    delete 派.跳跃补给;
+  }
+  const 长时 = 事件?.长时作息 ?? (止 - 起 >= 长时作息起算毫秒);
+  const 计划 = 事件?.整轮睡眠 ?? 睡眠归时(起, 止, 区间, !事件?.正在赶路 && !事件?.剧情移动?.在途, hasTag(标签, '睡眠'));
+  if (!计划.length || !计划.some(段 => 段.开始 < 止 && 段.结束 > 起)) {
+    const 睡 = !计划.length && !长时 && 区间?.保持清醒 !== true && !(时间基准ms(区间?.结束) > 时间基准ms(区间?.开始)) && hasTag(标签, '睡眠');
+    return 结算段(数据, 分钟, 睡, false, 事件, 起点, { 外部补给 });
+  }
+  const 点 = [...new Set([起, 止, ...计划.flatMap(段 => [段.开始, 段.结束])])]
+    .filter(时刻 => 时刻 >= 起 && 时刻 <= 止).sort((a, b) => a - b);
+  处理即时请求(数据, 事件, false);
+  let 清醒标签 = asArr(顶层.行动标签).filter(t => t !== '睡眠');
+  let 首段 = true;
+  try {
+    for (let i = 1; i < 点.length; i++) {
+      const 段起 = 点[i - 1], 段止 = 点[i], 睡段 = 取当前睡段(计划, 段起);
+      const 睡 = !!睡段 && (!睡段.自动 || !当前不宜睡眠(顶层));
+      顶层.时间 = 格式化(段止);
+      顶层.行动标签 = 睡 ? 清醒标签.concat('睡眠') : 清醒标签;
+      结算段(数据, (段止 - 段起) / 60000, 睡, false, null, 格式化(段起), { 跳过即时: true, 跳过架势: !首段, 外部补给, 推演同行睡眠: 长时 || !!睡段?.自动, 同行作息: 长时 || 睡段?.自动 ? 计划 : null });
+      清醒标签 = asArr(顶层.行动标签).filter(t => t !== '睡眠');
+      首段 = false;
+    }
+  } finally {
+    顶层.时间 = 轮末;
+    顶层.行动标签 = hasTag(标签, '制作') && !hasTag(清醒标签, '制作') ? 标签.filter(t => t !== '制作') : 标签;
+  }
+}
+
+function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = null, 本段起时 = null, 选项 = null) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 主角 = 数据.主角 || (数据.主角 = {});
   const 外层自然疾病批次 = 当前自然疾病批次;
+  const 时间前态 = 选项 && Object.prototype.hasOwnProperty.call(选项, '时间前态')
+    ? 选项.时间前态 : 事件?.旧数据;
   当前自然疾病批次 = null;
   try {
     // 即时请求处理块（先于时间结算，分钟=0 也执行——解析助手写入的请求立即结算，防单对象覆盖/滞留）
-    处理即时请求(数据, 事件);
+    if (!选项?.跳过即时) 处理即时请求(数据, 事件, false);
+    清不满足的制作标记(数据, 分钟 > 0 && !是否睡眠 && !跳跃中);
     结算效果状态(数据, 0); // 先结束满足条件的效果；零时间更新也执行
     if (分钟 <= 0) return;
     当前自然疾病批次 = {
@@ -18210,35 +19573,99 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
   const 成就库 = 顶层.成就系统?.成就库;
   const 能量上限 = Math.round(应用加成(3000, 加成聚合(成就库, '主角.能量上限')));
   const 水分上限 = Math.round(应用加成(3000, 加成聚合(成就库, '主角.水分上限')));
-  const 温差v = 算温差(数据);
+  const 旧顶层 = 时间前态?.顶层;
+  const 附加环境 = asArr(顶层.附加环境);
+  const 有火 = 有燃篝火(顶层);
+  const 原有火 = 选项?.轮首有火 === true || 有燃篝火(旧顶层);
+  const 本段附加环境 = 有火 ? 附加环境 : [
+    ...附加环境.filter(x => !是结构化篝火(x)), ...(原有火 ? [结构化篝火条目()] : []),
+  ];
+  const 温差段 = 段内温差(数据, 分钟, 本段附加环境);
+  当前自然疾病批次.温差段 = 温差段;
   const 战斗中 = 战斗中判定(顶层);
+  const 旧战斗中 = 旧顶层 ? 战斗中判定(旧顶层) : 战斗中;
+  const 战斗分钟 = 是否睡眠 ? 0 : 分钟 * (Number(旧战斗中) + Number(战斗中)) / 2;
+  const 行动消耗系数 = (顶, 战斗) => 是否睡眠 ? 1 : 战斗 ? 3 : hasTag(顶.行动标签, '制作') ? 2 : 1;
 
   // —— 行动消耗系数：战斗三值（能量/水分/精神）×3；制作 能量/精神 ×2（水分不翻倍）；两者并存时战斗优先；睡眠时不应用（睡眠中不战斗不制作）——
-  const 制作中 = !是否睡眠 && hasTag(顶层.行动标签, '制作');
-  const 战斗倍 = (战斗中 && !是否睡眠) ? 3 : 1;
-  const 能量系数 = 战斗倍 > 1 ? 3 : (制作中 ? 2 : 1);
-  const 水分系数 = 战斗倍;
-  const 精神系数 = 战斗倍 > 1 ? 3 : (制作中 ? 2 : 1);
+  const 能量系数 = (行动消耗系数(旧顶层 || 顶层, 旧战斗中) + 行动消耗系数(顶层, 战斗中)) / 2;
+  const 水分系数 = 1 + 2 * 战斗分钟 / 分钟;
+  const 精神系数 = 能量系数;
+  const 外部补给 = 选项?.外部补给;
+  const 补 = 选项?.补给 ?? 外部补给;
+  const 有外部补给 = !外部补给 || 读驻留条件(顶层) === '可补给' && 可安全驻留(顶层);
+  const 食物覆盖 = 有外部补给 ? Math.min(分钟, 补?.食物分钟 ?? 0) : 0;
+  const 饮水覆盖 = 有外部补给 ? Math.min(分钟, 补?.饮水分钟 ?? 0) : 0;
+  const 本段初始资源 = {
+    能量: (主角.能量 ?? 3000) + (补?.得Cal ?? 0),
+    水分: (主角.水分 ?? 3000) + (补?.得ml ?? 0),
+    精神: 主角.精神 ?? 100,
+  };
 
-  // —— 能量/水分：每分钟 -2（睡眠中同样消耗）；受行动系数与效果（消耗速度 percent，正=加速，减免封顶 -100%）——
-  const 能量消耗效果 = Math.max(-100, (效果加成聚合(主角, '主角.能量消耗速度').percent || 0));
-  const 水分消耗效果 = Math.max(-100, (效果加成聚合(主角, '主角.水分消耗速度').percent || 0));
-  主角.能量 = clamp((主角.能量 ?? 3000) - 分钟 * 2 * 能量系数 * (1 + 能量消耗效果 / 100), 0, 能量上限);
-  主角.水分 = clamp((主角.水分 ?? 3000) - 分钟 * 2 * 水分系数 * (1 + 水分消耗效果 / 100), 0, 水分上限);
+  // 能量与水分在实际睡眠时按基础速率的 60% 消耗。
+  const 资源倍率 = 是否睡眠 ? 睡眠资源倍率 : 1;
+  const 能量消耗 = 跳跃资源消耗(主角, '主角.能量消耗速度', 分钟, 食物覆盖) * 能量系数 * 资源倍率;
+  const 水分消耗 = 跳跃资源消耗(主角, '主角.水分消耗速度', 分钟, 饮水覆盖) * 水分系数 * 资源倍率;
+  if (外部补给) {
+    外部补给.食物分钟 = Math.max(0, (外部补给.食物分钟 ?? 0) - 食物覆盖);
+    外部补给.饮水分钟 = Math.max(0, (外部补给.饮水分钟 ?? 0) - 饮水覆盖);
+  }
+  主角.能量 = clamp(本段初始资源.能量 - 能量消耗, 0, 能量上限);
+  主角.水分 = clamp(本段初始资源.水分 - 水分消耗, 0, 水分上限);
+  const 补给余量 = 选项?.补给余量;
+  if (补给余量) {
+    补给余量.得Cal = Math.max(0, 本段初始资源.能量 - 能量消耗 - 能量上限);
+    补给余量.得ml = Math.max(0, 本段初始资源.水分 - 水分消耗 - 水分上限);
+  }
   记史(顶层, '能量', '时间消耗', 主角.能量);
   记史(顶层, '水分', '时间消耗', 主角.水分);
 
   // —— 精神：每 12 分钟 -1（受行动系数 + 消耗速度效果）；睡眠每小时 +10（受成就加成 精神恢复速度；上限受 精神上限 成就——末世情书 +10）——
   const 精神上限 = Math.round(应用加成(100, 加成聚合(成就库, '主角.精神上限')));
-  const 精神消耗效果 = Math.max(-100, (效果加成聚合(主角, '主角.精神消耗速度').percent || 0)); // 减幅封顶 -100%（防多项叠加变成负消耗=精神回涨）
-  if (是否睡眠) {
-    const 精神恢复效果 = Math.max(-100, (效果加成聚合(主角, '主角.精神恢复速度').percent || 0)); // 恢复型效果封底 -100%（防极端负值致睡眠倒扣精神）
-    const 恢复 = 应用加成(10, 加成聚合(成就库, '主角.精神恢复速度')) * (1 + 精神恢复效果 / 100);
-    主角.精神 = clamp((主角.精神 ?? 100) + (分钟 / 60) * 恢复, 0, 精神上限);
-    记史(顶层, '精神', '睡眠恢复', 主角.精神);
-  } else {
+  const 精神消耗效果 = 段内效果百分比(主角, '主角.精神消耗速度', 分钟); // 减幅封顶 -100%（防多项叠加变成负消耗=精神回涨）
+  const 睡眠精神恢复率 = 是否睡眠
+    ? 应用加成(10, 加成聚合(成就库, '主角.精神恢复速度')) * (1 + 段内效果百分比(主角, '主角.精神恢复速度', 分钟) / 100)
+    : 0;
+  if (!是否睡眠) {
     主角.精神 = clamp((主角.精神 ?? 100) - (分钟 / 12) * 精神系数 * (1 + 精神消耗效果 / 100), 0, 精神上限);
     记史(顶层, '精神', '时间消耗', 主角.精神);
+  }
+
+  const 已确认制作 = asArr(主角.背包?.物品栏).some(it => it?.制作专属?.是否在制作 === true && 本轮确认制作.has(it));
+  const 能制作 = (顶, 战斗, 已确认 = false) => !跳跃中 && !是否睡眠 && !战斗
+    && (已确认 || hasTag(顶.行动标签, '制作') && !hasTag(顶.行动标签, '休息'));
+  const 现可制作 = 能制作(顶层, 战斗中, 已确认制作);
+  const 原可制作 = 旧顶层 ? 能制作(旧顶层, 旧战斗中, 已确认制作) : 现可制作;
+  const 制作分钟 = 分钟 * (Number(现可制作) + Number(原可制作)) / 2;
+  if (制作分钟 > 0) {
+    const 栏 = asArr(主角.背包?.物品栏).filter(it => it?.制作专属);
+    let 延续目标 = null;
+    if (原可制作 && !现可制作) {
+      const 前栏 = asArr(时间前态?.主角?.背包?.物品栏).filter(it => it?.制作专属);
+      const 前目标 = 制作推进目标(前栏);
+      const 前身份 = 件身份(前目标);
+      const 同件 = 前身份 ? 栏.filter(it => 件身份(it) === 前身份) : [];
+      if (同件.length === 1 && !制作推进条件(数据, 同件[0]).缺口.length) 延续目标 = 同件[0];
+    }
+    const 制作目标 = 制作推进目标(栏, 延续目标);
+    let 可用分钟 = 制作分钟;
+    if (制作目标 && 有火) {
+      const 无火环境 = 附加环境.filter(x => !是结构化篝火(x));
+      const 无火 = { ...数据, 顶层: { ...顶层, 附加环境: 无火环境 } };
+      if (!制作推进条件(数据, 制作目标).缺口.length && 制作推进条件(无火, 制作目标).缺口.length) {
+        const 从后半开始 = !原可制作 ? 分钟 / 2 : 0;
+        可用分钟 = Math.min(制作分钟, Math.max(0, Number(顶层._派生?.篝火剩余分钟) - 从后半开始));
+      }
+    }
+    if (可用分钟 > 0) {
+      if (现可制作) 结算制作(数据, 可用分钟);
+      else if (延续目标) {
+        const 现标签 = 顶层.行动标签;
+        顶层.行动标签 = 旧顶层.行动标签;
+        try { 结算制作(数据, 可用分钟, false, false, 延续目标); }
+        finally { 顶层.行动标签 = 现标签; }
+      }
+    }
   }
 
   // —— 电器设备耗电 + 充电宝/固定电源充电（充电中时）——充电宝/设备相关保留在本脚本——
@@ -18246,29 +19673,34 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
   // —— 手机电量：放电（-1%/h，待机耗电减免/电量下限成就加成）与耗尽自动关机由「小手机综合模块」承担（独立第六脚本，经全局接口调用）——
   // 第三个参数＝本批次手机实际供电分钟（充电宝中途耗尽/接力按实供累加）：手机侧只对未供电分钟结算待机耗电
   const 桥结算手机 = 取共享接口('结算手机');
-  if (typeof 桥结算手机 === 'function') 桥结算手机.call(globalThis, 数据, 分钟, 设备结算 && 设备结算.手机供电分钟);
+  if (typeof 桥结算手机 === 'function') {
+    const 手机原状态 = 顶层.小手机?.设备状态;
+    const 手机持有且开机 = 手机原状态?.是否持有手机 === true && 手机原状态.是否开机 === true;
+    桥结算手机.call(globalThis, 数据, 分钟, 设备结算 && 设备结算.手机供电分钟);
+    if (手机持有且开机 && 顶层.小手机?.设备状态?.是否开机 === false && Number(主角.电量) === 0) {
+      同步记剧情通知事实事件(顶层, '设备断电', '注意：手机没电关机了。', '手机断电');
+    }
+  }
   else if (!globalThis.__小手机缺告警__) { globalThis.__小手机缺告警__ = true; console.warn('[冷代码] 小手机综合模块未加载：手机电量放电/自动关机未结算'); }
 
   // —— 篝火燃烧倒计时：附加环境含"篝火"且剩余>0 → 每分钟递减；归零自动移除"篝火"并清空火堆燃料（燃料耗尽，重量释放）——
   const 派火 = 顶层._派生 || (顶层._派生 = {});
   const 附环 = Array.isArray(顶层.附加环境) ? 顶层.附加环境 : [];
-  const 清火 = () => { 派火.火堆燃料 = null; 派火.篝火剩余分钟 = 0; 派火.点火时间 = ''; 派火.篝火地点 = ''; }; // 熄灭统一清理：燃料/剩余时间/点火记录全清（燃料损失不可回收，重量随消耗释放；剩余归零防前端误显示燃烧与制作"火边"误判）
   if (附环.some(是结构化篝火)) {
     if ((派火.篝火剩余分钟 || 0) > 0) {
       派火.篝火剩余分钟 = Math.max(0, (派火.篝火剩余分钟 || 0) - 分钟);
       if (派火.篝火剩余分钟 <= 0) {
-        顶层.附加环境 = 附环.filter(x => !是结构化篝火(x));
-        清火(); // 燃料燃尽：火堆记录清空，重量随消耗释放
+        清理篝火(顶层); // 燃料燃尽：火堆记录清空，重量随消耗释放
+        同步记剧情通知事实事件(顶层, '篝火熄灭', '注意：篝火已经熄灭。', '篝火熄灭');
       }
     } else {
-      顶层.附加环境 = 附环.filter(x => !是结构化篝火(x));
-      清火(); // 无燃料的火立即熄灭（燃料已消耗不可回收）
+      清理篝火(顶层); // 无燃料的火立即熄灭（燃料已消耗不可回收）
     }
   } else if ((派火.火堆燃料?.length) || (派火.篝火剩余分钟 || 0) > 0) {
-    清火(); // 火被手动移除/熄灭（含陈旧剩余残留自愈）：燃料损失不可回收（重量随消耗释放）
+    清理篝火(顶层); // 火被手动移除/熄灭（含陈旧剩余残留自愈）：燃料损失不可回收（重量随消耗释放）
   }
 
-  结算架势(数据, 分钟);
+  if (!选项?.跳过架势 && !冷取样驱动 && !冷跳跃段驱动) 结算架势(数据, 分钟);
 
   // —— 健康累计缺失时长（检测→累加→扣血→清零；清零时未满 X 分钟部分舍去；每累计满 60 分钟 -1（能量/水分）、每累计满 120 分钟 -1（精神）、每累计满 10 分钟 -1（寒冷）、每累计满 5 分钟 -1（冻伤））——
   const 缺失 = 主角.健康累计缺失时长 || (主角.健康累计缺失时长 = {});
@@ -18278,9 +19710,9 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
   缺失.寒冷 = Number(缺失.寒冷) || 0;
   缺失.自然发病累计健康损失 = Math.max(0, Number(缺失.自然发病累计健康损失) || 0);
   // 物品效果禁止与健康值相关（健康=整体免疫，不受物品影响）；健康扣减仅由机制/成就（健康恢复速度）驱动
-  const 扣主角健康 = (n, 标记死亡 = true, 因素 = '缺失侵蚀') => {
+  const 扣主角健康 = (n, 标记死亡 = true, 因素 = '缺失侵蚀', 事件分钟 = null) => {
     const 请求 = Number(n);
-    const 前健康 = Number(主角.健康);
+    const 前健康 = 有效健康(主角.健康, 主角.疾病);
     if (!(请求 > 0) || !Number.isFinite(前健康)) return 0;
     if (!(前健康 > 0)) {
       if (标记死亡) 记缓慢死亡(数据);
@@ -18290,33 +19722,218 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
     const 实际 = Math.max(0, 前健康 - 目标健康);
     if (!(实际 > 0)) return 0;
     主角.健康 = 目标健康;
-    记史(顶层, '健康', 因素, 主角.健康);
-    累计自然发病(数据, 实际);
+    记史(顶层, '健康', 因素, 主角.健康, 40, null, 前健康, 结算记史时刻(顶层, 事件分钟));
+    if (当前自然疾病批次 && 事件分钟 !== null) 当前自然疾病批次.已过分钟 = 事件分钟;
+    if (目标健康 > 0) 累计自然发病(数据, 实际);
     if (标记死亡 && (主角.健康 ?? 0) <= 0) 记缓慢死亡(数据);
     return 实际;
   };
-  const 按周期扣健康 = (字段, 周期, 因素) => {
-    const 旧累计 = Math.max(0, Number(缺失[字段]) || 0);
-    const 总累计 = 旧累计 + 分钟;
+  const 同行 = new Set(asArr(主角.同行栏));
+  const 空气感染起时 = new Map();
+  if (暴露结算(顶层)) {
+    const 环序 = { 清朗: 0, 灰霾: 1, 暗雾: 2, 瘴流: 3 };
+    const 级序 = { 高暴露: 0, 中暴露: 1, 低暴露: 2, 无暴露: 3 };
+    const 段起毫秒 = 当前自然疾病批次.起始毫秒;
+    const 污染后态 = 选项?.污染后态 ?? 已知节点污染转场(旧顶层, 顶层, 段起毫秒, 段起毫秒 + 分钟 * 60000);
+    const 段环境 = 顶层.环境感染度 || '清朗';
+    const 当前环境 = 环境污染度门控(顶层) ? '清朗' : 污染后态?.环境 || 段环境;
+    const 旧环境 = 污染后态?.原环境 || 旧顶层?.环境感染度 || 段环境;
+    if (!(当前环境 in 环序)) 环境异常告警(当前环境);
+    const 当前污染 = (环序[当前环境] ?? 0) > 0, 旧污染 = (环序[旧环境] ?? 0) > 0;
+    const 环境 = 旧污染 && !当前污染 ? 旧环境 : 当前环境;
+    const 转场 = 当前污染 !== 旧污染;
+    let 环境分钟 = 转场 ? 分钟 / 2 : 分钟;
+    let 暴露起点 = 转场 && 当前污染 ? 分钟 - 环境分钟 : 0;
+    if (污染后态 && 转场) {
+      const 段起 = 当前自然疾病批次.起始毫秒;
+      const 中点 = (污染后态.起点 + 污染后态.终点) / 2;
+      const 有效起 = 当前污染 ? Math.max(段起, 中点) : 段起;
+      const 有效止 = 当前污染 ? 段起 + 分钟 * 60000 : Math.min(段起 + 分钟 * 60000, 中点);
+      环境分钟 = Math.max(0, (有效止 - 有效起) / 60000);
+      暴露起点 = Math.max(0, (有效起 - 段起) / 60000);
+    }
+    // 只计算污染开始后的实际区间。地点转场仍以各段自己的起止为准。
+    const 期初 = Math.max(0, (空气传播起点 - 段起毫秒) / 60000);
+    if (期初 > 0) {
+      const 原止 = 当前污染 ? 分钟 : 暴露起点 + 环境分钟;
+      暴露起点 = 转场 && 当前污染 && !污染后态 ? 期初 : Math.max(暴露起点, 期初);
+      环境分钟 = Math.max(0, 原止 - 暴露起点);
+    }
+    const 防护分钟 = 环境 === '清朗' ? 0 : 环境分钟;
+    const 取口罩 = 取佩戴口罩;
+    const 离场口罩防护 = 污染后态?.离场口罩防护;
+    const 推进暴露 = (暴露, 感染, 等级, 旧等级, 装备, 角色 = null) => {
+      if (!暴露) return;
+      const 口罩项 = 离场口罩防护 && 取口罩(装备);
+      const 口罩 = typeof 口罩项 === 'object' && 口罩项;
+      const 防护 = 取口罩(装备)?.口罩专属?.暴露防护等级 === '高暴露' ? (级序[等级] ?? 0)
+        : Math.max(级序[等级] ?? 0, 级序[旧等级] ?? 0, (口罩 && 离场口罩防护.get(口罩)) || 0);
+      if (口罩) 离场口罩防护.set(口罩, 防护);
+      const 原时长 = Math.max(0, Number(暴露.累计暴露时长) || 0);
+      const 不足 = 防护 < (环序[环境] ?? 0);
+      if (不足) 暴露.累计暴露时长 = 原时长 + 环境分钟;
+      else if (环境 === '清朗' || 防护 === 级序.无暴露) 暴露.累计暴露时长 = Math.max(0, 原时长 - 环境分钟);
+      if (!感染 || 感染.是否感染 || 环境分钟 <= 0 || 暴露.累计暴露时长 < 60) return;
+      const 跨阈值 = 原时长 >= 60 ? 0 : 暴露起点 + Math.max(0, 60 - 原时长);
+      const 门槛偏移 = Math.max(0, (空气传播起点 - 当前自然疾病批次.起始毫秒) / 60000);
+      const 感染偏移 = Math.min(分钟, Math.max(跨阈值, Number.isFinite(门槛偏移) ? 门槛偏移 : 0));
+      const 时刻 = 结算记史时刻(顶层, 感染偏移);
+      if (感染度门槛({ 当前难度: 顶层.当前难度, 时间: 时刻 })) 空气感染起时.set(角色 || 主角, 感染偏移);
+    };
+    推进暴露(主角.暴露度, 主角.感染倒计时, 算暴露等级最终(顶层, 主角.装备),
+      时间前态?.主角 ? 算暴露等级最终(旧顶层 || 顶层, 时间前态.主角.装备) : undefined, 主角.装备);
+    Object.entries(数据.角色?.重要角色 || {}).forEach(([角色名, 角色]) => {
+      if (!同行.has(角色名) || !角色) return;
+      const 旧角色 = 时间前态?.角色?.重要角色?.[角色名];
+      推进暴露(角色.角色暴露度, 角色.角色感染倒计时, 算暴露等级(角色.角色装备),
+        旧角色 ? 算暴露等级(旧角色.角色装备) : undefined, 角色.角色装备, 角色);
+    });
+    // 重要角色口罩耐久（同主角规则：佩戴每分钟 -1，耗尽降为中暴露，口罩不消失）——完善重要角色使其与主角一致；路人角色彻底不机械结算（暴露度/口罩耐久均由 AI 维护）
+    Object.entries(数据.角色?.重要角色 || {}).forEach(([角色名, 角色]) => {
+      // 口罩单罩（算暴露等级 一致）：服装槽口罩优先；无则装备槽旧数据唯一
+      if (!同行.has(角色名)) return;
+      const 角罩 = 取口罩(角色?.角色装备);
+      const 角罩们 = 角罩 ? [角罩] : [];
+      角罩们.forEach(item => {
+        if (item?.口罩专属 && item.口罩专属.口罩可用剩余时长 != null) {
+          const 原时长 = Number(item.口罩专属.口罩可用剩余时长);
+          const 原防护 = item.口罩专属.暴露防护等级;
+          item.口罩专属.口罩可用剩余时长 = Math.max(0, 原时长 - 防护分钟);
+          if (item.口罩专属.口罩可用剩余时长 <= 0) {
+            item.口罩专属.口罩可用剩余时长 = null;
+            item.口罩专属.暴露防护等级 = '中暴露';
+            const 现在需要防护 = 级序.中暴露 < (环序[当前环境] ?? 0);
+            if (原时长 > 0 && Number.isFinite(原时长) && ['低暴露', '无暴露'].includes(原防护)
+                && 现在需要防护 && asArr(主角.同行栏).includes(角色名)
+                && 角色.角色感染倒计时?.是否感染 !== true && !空气感染起时.has(角色)) {
+              同步记剧情通知事实事件(顶层, '同伴口罩耗尽',
+                '注意：' + 角色名 + '的口罩已经挡不住这里的污染，需要更换。',
+                JSON.stringify(['同伴口罩耗尽', 角色名, 件身份(item)]));
+            }
+          }
+        }
+      });
+    });
+    // 低/无暴露口罩耐久：佩戴每分钟 -1，耗尽降为中暴露（布条遮掩状态，口罩不消失）
+    // 口罩单罩（算暴露等级 一致）：服装槽口罩优先；无则装备槽旧数据唯一
+    const 罩 = 取口罩(主角.装备);
+    const 罩们 = 罩 ? [罩] : [];
+    罩们.forEach(item => {
+      if (item?.口罩专属 && item.口罩专属.口罩可用剩余时长 != null) {
+        const 原时长 = Number(item.口罩专属.口罩可用剩余时长);
+        const 原防护 = item.口罩专属.暴露防护等级;
+        const 扣后 = Math.max(0, (item.口罩专属.口罩可用剩余时长 ?? 0) - 防护分钟);
+        item.口罩专属.口罩可用剩余时长 = 扣后 > 0 ? 扣后 : null;
+        if (item.口罩专属.口罩可用剩余时长 === null) item.口罩专属.暴露防护等级 = '中暴露';
+        if (扣后 <= 0 && Number.isFinite(原时长) && 原时长 > 0 && ['低暴露', '无暴露'].includes(原防护)) {
+          // 耗尽与通知均在当前结算副本内，按耗尽后的实际防护判断表象。
+          // 事件失败 → 本段抛错拒绝副本提交（口罩保持原值、可重试），不静默忽略 null 当成功。
+          const 身份 = 记口罩耗尽事实(顶层, 数据, 主角, item);
+          if (!身份) throw new Error('口罩耗尽通知事件存储失败');
+        }
+      }
+    });
+  }
+  const 其余健康损失 = new Map();
+  const 执行健康损失 = (角色, 感染, 分钟, 执行) => {
+    if (!空气感染起时.has(角色) && !人类感染生效(感染, 顶层)) return 执行();
+    const 队列 = 其余健康损失.get(角色) || [];
+    队列.push({ 分钟, 执行 });
+    其余健康损失.set(角色, 队列);
+  };
+  const 缺失扣除队列 = [];
+  const 按周期扣健康 = (字段, 周期, 因素, 缺失分钟 = 分钟, 起点分钟 = 0, 余额 = 缺失, 队列 = 缺失扣除队列) => {
+    const 旧累计 = Math.max(0, Number(余额[字段]) || 0);
+    const 总累计 = 旧累计 + Math.max(0, 缺失分钟);
     const 次数 = Math.floor(总累计 / 周期);
     if (次数 > 0) {
-      const 首次分钟 = Math.max(1, 周期 - (旧累计 % 周期));
+      const 首次分钟 = 起点分钟 + Math.max(1, 周期 - (旧累计 % 周期));
       for (let i = 0; i < 次数; i++) {
-        当前自然疾病批次.已过分钟 = Math.min(当前自然疾病批次.总分钟, 首次分钟 + i * 周期);
-        扣主角健康(1, true, 因素);
+        队列.push({ 分钟: Math.min(当前自然疾病批次.总分钟, 首次分钟 + i * 周期), 因素 });
       }
     }
-    缺失[字段] = 总累计 - 次数 * 周期;
+    余额[字段] = 总累计 - 次数 * 周期;
+  };
+  const 结算本段归零 = (资源, 字段, 周期, 速率, 覆盖 = 0, 初始 = 本段初始资源, 余额 = 缺失, 队列 = 缺失扣除队列) => {
+    const 初值 = Math.max(0, Number(初始[资源]) || 0);
+    const 归零前 = 初值 > 0 ? (速率 > 0 ? Math.min(分钟, 覆盖 + 初值 / 速率) : 分钟) : 覆盖;
+    if (初值 > 0 || 覆盖 > 0) 余额[字段] = 0;
+    按周期扣健康(字段, 周期, '缺失侵蚀', Math.max(0, 分钟 - 归零前), 归零前, 余额, 队列);
   };
   const 睡或休 = 是否睡眠 || hasTag(顶层.行动标签, '休息') || hasTag(顶层.行动标签, '睡眠');
-  if ((主角.能量 ?? 0) <= 0) 按周期扣健康('能量为0', 60, '缺失侵蚀'); else 缺失.能量为0 = 0;
-  if ((主角.水分 ?? 0) <= 0) 按周期扣健康('水分为0', 60, '缺失侵蚀'); else 缺失.水分为0 = 0;
-  if ((主角.精神 ?? 0) <= 0) 按周期扣健康('精神为0', 120, '缺失侵蚀');
+  if ((主角.能量 ?? 0) <= 0) 结算本段归零('能量', '能量为0', 60, 能量消耗 / (分钟 - 食物覆盖 || 1), 食物覆盖); else 缺失.能量为0 = 0;
+  if ((主角.水分 ?? 0) <= 0) 结算本段归零('水分', '水分为0', 60, 水分消耗 / (分钟 - 饮水覆盖 || 1), 饮水覆盖); else 缺失.水分为0 = 0;
+  if ((主角.精神 ?? 0) <= 0) 结算本段归零('精神', '精神为0', 120, 精神系数 * (1 + 精神消耗效果 / 100) / 12);
   else if (睡或休 && (主角.精神 ?? 0) > 0) 缺失.精神为0 = 0;
-  if (温差v > 0) 缺失.寒冷 = 0;
-  else if (温差v >= -3) 按周期扣健康('寒冷', 10, '缺失侵蚀');
+  for (const [起, 止, 温差] of 温差段) {
+    if (温差 > 0) 缺失.寒冷 = 0;
+    else if (温差 >= -3) 按周期扣健康('寒冷', 10, '缺失侵蚀', 止 - 起, 起);
+  }
   // 温差 < -3：不累计寒冷通道，走"冻伤"分部位疾病恶化（每累计满 5 分钟 -1）
+  // 多项缺失按实际触发时刻共同结算；同刻保留通道顺序，余额与时间不能倒置。
+  缺失扣除队列.sort((a, b) => a.分钟 - b.分钟);
+  for (const 扣 of 缺失扣除队列) {
+    执行健康损失(主角, 主角.感染倒计时, 扣.分钟, () => 扣主角健康(1, true, 扣.因素, 扣.分钟));
+  }
 
+  const 同伴段内倍率 = new Map(Object.values(数据.角色?.重要角色 || {}).map(角色 => [角色,
+    Object.fromEntries(['能量消耗速度', '水分消耗速度', '精神消耗速度', '精神恢复速度']
+      .map(目标 => [目标, 段内效果百分比(角色, '角色.' + 目标, 分钟)]))]));
+  const 扣角色健康 = (角色, n, 实际分钟, 因素) => {
+    if (!(n > 0)) return;
+    执行健康损失(角色, 角色.角色感染倒计时, 实际分钟, () => {
+      if (角色.角色生命状态 !== '存活') return;
+      const 前 = 有效健康(角色.角色健康 ?? 100, 角色.角色疾病);
+      角色.角色健康 = clamp(前 - n, 0, 100);
+      记史(顶层, '健康', 因素, 角色.角色健康, 20, 角色, 前, 结算记史时刻(顶层, 实际分钟));
+      if (角色.角色健康 <= 0) 角色.角色生命状态 = '死亡';
+    });
+  };
+  const 同伴睡眠恢复 = new Map();
+  // 同行使用主角的活动倍率，睡眠只结算本人明确经过的时长。
+  const 角色系数 = 水分系数;
+  const 本段同行名单 = new Set(asArr(主角.同行栏));
+  for (const [角色名, 角色] of Object.entries(数据.角色?.重要角色 || {})) {
+    if (!角色 || (角色.角色生命状态 != null && 角色.角色生命状态 !== '存活')) continue;
+    const 可随行休息 = 是否睡眠 && 选项?.推演同行睡眠 && 本段同行名单.has(角色名) && !当前不宜睡眠(顶层);
+    const 实睡 = 同行实际睡眠分钟(数据, 角色名, 分钟, 可随行休息, 选项?.同行作息, 本段起时);
+    if (!本段同行名单.has(角色名) && 实睡 <= 0) continue;
+    const 倍率 = 同伴段内倍率.get(角色);
+    const 是同行 = 本段同行名单.has(角色名);
+    const 清醒 = 是同行 ? Math.max(0, 分钟 - 实睡) : 0;
+    const 计耗分钟 = 清醒 * 角色系数 + 实睡 * 睡眠资源倍率;
+    // 公共供给按本段起点起算；随身食水仍由每个人的饮食请求处理。
+    const 个人消耗 = 覆盖 => 分钟 > 0 ? 计耗分钟 * Math.max(0, 分钟 - 覆盖) / 分钟 : 0;
+
+    const 初始 = { 能量: 同伴数值(角色, '能量', false), 水分: 同伴数值(角色, '水分', false), 精神: 同伴数值(角色, '精神', false) };
+    const 回复 = 实睡 / 60 * 10 * (1 + (倍率?.精神恢复速度 ?? 0) / 100);
+    const 精神损耗 = 清醒 / 12 * 角色系数 * (1 + (倍率?.精神消耗速度 ?? 0) / 100);
+    if (是同行) {
+      const 余额 = 角色._派生?.健康累计缺失时长 || {};
+      const 队列 = [];
+      const 结算消耗 = (键, 覆盖, 消耗, 上限) => {
+        const 字段 = 键 + '为0';
+        const 现值 = clamp(初始[键] - 消耗, 0, 上限);
+        if (现值 > 0) 余额[字段] = 0;
+        else 结算本段归零(键, 字段, 键 === '精神' ? 120 : 60, 消耗 / (分钟 - 覆盖 || 1), 覆盖, 初始, 余额, 队列);
+        return 现值;
+      };
+      角色.角色能量 = 结算消耗('能量', 食物覆盖, 个人消耗(食物覆盖) * 2 * (1 + (倍率?.能量消耗速度 ?? 0) / 100), 3000);
+      角色.角色水分 = 结算消耗('水分', 饮水覆盖, 个人消耗(饮水覆盖) * 2 * (1 + (倍率?.水分消耗速度 ?? 0) / 100), 3000);
+      记史(顶层, '能量', '时间消耗', 角色.角色能量, 20, 角色);
+      记史(顶层, '水分', '时间消耗', 角色.角色水分, 20, 角色);
+      结算消耗('精神', 0, 精神损耗, 100);
+      if (回复 > 0) 余额.精神为0 = 0;
+      if (Object.values(余额).some(x => x > 0)) (角色._派生 ||= {}).健康累计缺失时长 = 余额;
+      else if (角色._派生) delete 角色._派生.健康累计缺失时长;
+      for (const 扣 of 队列.sort((a, b) => a.分钟 - b.分钟)) 扣角色健康(角色, 1, 扣.分钟, 扣.因素);
+    }
+    if (实睡 > 0) 同伴睡眠恢复.set(角色, { 实睡, 回复, 精神损耗, 是同行 });
+    else {
+      角色.角色精神 = clamp(初始.精神 - 精神损耗, 0, 100);
+      记史(顶层, '精神', '时间消耗', 角色.角色精神, 20, 角色);
+    }
+  }
   // —— 疾病：治愈剩余递减 / 恶化扣减 / 归零删除 + 状态同步（主角 + 重要角色 + 路人角色）——
   const 主角疾病 = 主角.疾病;
   if (主角疾病) {
@@ -18338,17 +19955,25 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
         const 偏移 = Number.isFinite(Number(事件分钟)) ? Math.max(0, Number(事件分钟)) : 0;
         当前自然疾病批次.已过分钟 = Math.min(当前自然疾病批次.总分钟, 本病起始分钟 + 偏移);
       };
-      结算疾病条目(主角疾病, 键, 主角疾病[键], 主角.状态, 数据, 本病分钟, 扣主角健康, 主角.效果状态, 记录主角疾病事件);
+      结算疾病条目(主角疾病, 键, 主角疾病[键], 主角.状态, 数据, 本病分钟, n => {
+        const 实际分钟 = 当前自然疾病批次.已过分钟;
+        执行健康损失(主角, 主角.感染倒计时, 实际分钟, () => 扣主角健康(n, true, '疾病恶化', 实际分钟));
+      }, 主角.效果状态, 记录主角疾病事件,
+        疾病温差区间(温差段, 本病起始分钟, 本病分钟), 当前自然疾病批次.起始毫秒 + 本病起始分钟 * 60000);
       Object.keys(主角疾病).forEach(新键 => { if (!已结算主角疾病.has(新键) && !待结算主角疾病.includes(新键)) 待结算主角疾病.push(新键); });
     }
   }
-  ['重要角色', '路人角色'].forEach(类 => Object.values(数据.角色?.[类] || {}).forEach(角色 => {
+  ['重要角色', '路人角色'].forEach(类 => Object.entries(数据.角色?.[类] || {}).forEach(([角色名, 角色]) => {
     if (!角色?.角色疾病) return;
-    const 扣 = n => { if (n > 0) { 角色.角色健康 = clamp((角色.角色健康 ?? 100) - n, 0, 100); 记史(顶层, '健康', '疾病恶化', 角色.角色健康, 20, 角色); } };
+    const 角色温差 = 类 === '重要角色' && 同行.has(角色名)
+      ? 算温差({ 顶层, 主角: { 装备: 角色.角色装备, 效果状态: 角色.角色效果状态 } }, 本段附加环境)
+      : null;
+    let 疾病事件分钟 = 0;
+    const 扣 = n => 扣角色健康(角色, n, 疾病事件分钟, '疾病恶化');
     const 痊愈 = {};
     Object.keys(角色.角色疾病).forEach(键 => {
       const 病 = 角色.角色疾病[键];
-      结算疾病条目(角色.角色疾病, 键, 病, 角色.角色状态, 数据, 分钟, 扣, 角色.角色效果状态);
+      结算疾病条目(角色.角色疾病, 键, 病, 角色.角色状态, 数据, 分钟, 扣, 角色.角色效果状态, m => { 疾病事件分钟 = m; }, 角色温差, 当前自然疾病批次.起始毫秒);
       if (!Object.prototype.hasOwnProperty.call(角色.角色疾病, 键)) 痊愈[键] = 病;
     });
     同步已知疾病(角色, 痊愈);
@@ -18358,130 +19983,82 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
   ['人类敌人', '感染者敌人'].forEach(类 => Object.values(数据.敌人?.[类] || {}).forEach(敌 => {
     if (!敌?.敌人疾病) return;
     Object.keys(敌.敌人疾病).forEach(键 => {
-      结算疾病条目(敌.敌人疾病, 键, 敌.敌人疾病[键], 敌.敌人状态, 数据, 分钟, () => {});
+      结算疾病条目(敌.敌人疾病, 键, 敌.敌人疾病[键], 敌.敌人状态, 数据, 分钟, () => {}, null, null, 疾病温差区间(温差段, 0, 分钟), 当前自然疾病批次.起始毫秒);
     });
   }));
 
-  // —— 感染倒计时：主角 / 重要角色（人类殃尘感染，受感染度门槛约束：9月8日前/天灾不结算）；敌人/路人感染=固有属性不受门槛 ——
-  结算感染(数据, 分钟, 扣主角健康);
-
-  // —— 暴露时长累计/衰减 + 口罩耐久（仅天灾不结算；浩劫/厄难含 9/8 前照常——按 环境+口罩 派生并累计）——
-  if (暴露结算(顶层)) {
-    const 环序 = { 清朗: 0, 灰霾: 1, 暗雾: 2, 瘴流: 3 };
-    const 级序 = { 高暴露: 0, 中暴露: 1, 低暴露: 2, 无暴露: 3 };
-    const 环境 = 顶层.环境感染度 || '清朗';
-    if (!(环境 in 环序)) 环境异常告警(环境); // 取值不在枚举内（仅可能来自外部写入/旧档）：按 清朗 处理，但必须可观测，不静默
-    const 暴露 = 主角.暴露度;
-    if (暴露) {
-      const 等级 = 算暴露等级最终(顶层, 主角.装备); // 口罩防护等级 + 成就豁免（唯一叠加来源；环境不改变等级）
-      if ((级序[等级] ?? 0) < (环序[环境] ?? 0)) 暴露.累计暴露时长 = (暴露.累计暴露时长 ?? 0) + 分钟; // 暴露等级低于环境要求：每分钟 +1
-      else if (环境 === '清朗' || 等级 === '无暴露') 暴露.累计暴露时长 = Math.max(0, (暴露.累计暴露时长 ?? 0) - 分钟);
-      空气暴露感染(数据); // 清朗/无暴露装备：每分钟 -1 衰减至 0
-    }
-    // 重要角色暴露度（同环境与污染规则）
-    Object.entries(数据.角色?.重要角色 || {}).forEach(([角色名, 角色]) => {
-      const 角色暴露 = 角色?.角色暴露度;
-      if (!角色暴露) return;
-      const 等级 = 算暴露等级(角色.角色装备);
-      if ((级序[等级] ?? 0) < (环序[环境] ?? 0)) 角色暴露.累计暴露时长 = (角色暴露.累计暴露时长 ?? 0) + 分钟;
-      else if (环境 === '清朗' || 等级 === '无暴露') 角色暴露.累计暴露时长 = Math.max(0, (角色暴露.累计暴露时长 ?? 0) - 分钟);
-      空气暴露感染(数据, 角色, 角色名);
-    });
-    // 重要角色口罩耐久（同主角规则：佩戴每分钟 -1，耗尽降为中暴露，口罩不消失）——完善重要角色使其与主角一致；路人角色彻底不机械结算（暴露度/口罩耐久均由 AI 维护）
-    Object.values(数据.角色?.重要角色 || {}).forEach(角色 => {
-      // 口罩单罩（算暴露等级 一致）：服装槽口罩优先；无则装备槽旧数据唯一
-      const 角罩 = (角色?.角色装备?.服装槽位?.口罩) || ((角色?.角色装备?.装备槽位 || []).find(x => x?.口罩专属));
-      const 角罩们 = 角罩 ? [角罩] : [];
-      角罩们.forEach(item => {
-        if (item?.口罩专属 && item.口罩专属.口罩可用剩余时长 != null) {
-          item.口罩专属.口罩可用剩余时长 = Math.max(0, (item.口罩专属.口罩可用剩余时长 ?? 0) - 分钟);
-          if (item.口罩专属.口罩可用剩余时长 <= 0) {
-            item.口罩专属.口罩可用剩余时长 = null;
-            item.口罩专属.暴露防护等级 = '中暴露';
-          }
-        }
-      });
-    });
-    // 低/无暴露口罩耐久：佩戴每分钟 -1，耗尽降为中暴露（布条遮掩状态，口罩不消失）
-    // 口罩单罩（算暴露等级 一致）：服装槽口罩优先；无则装备槽旧数据唯一
-    const 罩 = (主角.装备?.服装槽位?.口罩) || ((主角.装备?.装备槽位 || []).find(x => x?.口罩专属));
-    const 罩们 = 罩 ? [罩] : [];
-    罩们.forEach(item => {
-      if (item?.口罩专属 && item.口罩专属.口罩可用剩余时长 != null) {
-        const 原时长 = Number(item.口罩专属.口罩可用剩余时长);
-        const 原防护 = item.口罩专属.暴露防护等级;
-        const 扣后 = Math.max(0, (item.口罩专属.口罩可用剩余时长 ?? 0) - 分钟);
-        item.口罩专属.口罩可用剩余时长 = 扣后 > 0 ? 扣后 : null;
-        if (item.口罩专属.口罩可用剩余时长 === null) item.口罩专属.暴露防护等级 = '中暴露';
-        if (扣后 <= 0 && Number.isFinite(原时长) && 原时长 > 0 && ['低暴露', '无暴露'].includes(原防护)) {
-          // 耗尽与通知均在当前结算副本内，按耗尽后的实际防护判断表象。
-          // 事件失败 → 本段抛错拒绝副本提交（口罩保持原值、可重试），不静默忽略 null 当成功。
-          const 身份 = 记口罩耗尽事实(顶层, 数据, 主角, item);
-          if (!身份) throw new Error('口罩耗尽通知事件存储失败');
-        }
-      }
-    });
+  结算感染(数据, 分钟, 扣主角健康, 其余健康损失, 空气感染起时);
+  if (是否睡眠 && 主角.生命状态 === '存活' && (主角.健康 ?? 0) > 0) {
+    主角.精神 = clamp((主角.精神 ?? 100) + (分钟 / 60) * 睡眠精神恢复率, 0, 精神上限);
+    记史(顶层, '精神', '睡眠恢复', 主角.精神);
   }
 
   // —— 睡眠恢复健康：每睡 1 小时 +2（温差/水分/能量/营养均正常；上限 = 最严重危急度×10；健康 91~100 时危急度 10 疾病不阻止恢复）——
   // 原 Math.max 取最大危急度=最轻疾病（多病并存时上限偏松，与「最严重者锁死」矛盾）→ 改 Math.min
   if (是否睡眠) {
     const 上限 = 健康恢复上限(主角); // 危急度缺失按 10（=不锁，防脏数据锁死）
+    清理饮食窗口(主角, 顶层);
+
     const 营养正常 = ['充沛', '正常'].includes(算营养状态(主角.饮食?.最近三天饮食));
-    if ((主角.水分 ?? 0) > 0 && (主角.能量 ?? 0) > 0 && 温差v > 0 && 营养正常 && (主角.健康 ?? 0) < 上限) {
+    const 温暖分钟 = 温差段.reduce((累计, [起, 止, 温差]) => 累计 + (温差 > 0 ? 止 - 起 : 0), 0);
+    if (主角.生命状态 === '存活' && (主角.健康 ?? 0) > 0 && (主角.水分 ?? 0) > 0 && (主角.能量 ?? 0) > 0 && 温暖分钟 > 0 && 营养正常 && 主角.健康 < 上限) {
       const 恢复 = 应用加成(2, 加成聚合(成就库, '主角.健康恢复速度')); // 物品效果禁止与健康值相关；仅成就（基础8角）可影响健康恢复速度
-      主角.健康 = clamp((主角.健康 ?? 0) + (分钟 / 60) * 恢复, 0, 上限);
+      主角.健康 = clamp((主角.健康 ?? 0) + (温暖分钟 / 60) * 恢复, 0, 上限);
       记史(顶层, '健康', '睡眠恢复', 主角.健康);
     }
   }
 
-  // —— 重要角色（同行伙伴）能量/水分/精神：同主角规则（跳跃期间自行觅食，不结算消耗）；战斗系数同主角（制作×2 不适用角色）；
-  // 效果按 角色.能量消耗速度/水分消耗速度/精神消耗速度/精神恢复速度（percent，正=加速，减免封顶 -100%）——
-  if (!跳跃中) {
-    const 角色系数 = (战斗中 && !是否睡眠) ? 3 : 1;
-    Object.values(数据.角色?.重要角色 || {}).forEach(角色 => {
-      if (!角色 || (角色.角色生命状态 != null && 角色.角色生命状态 !== '存活')) return;
-      const 能量消耗效果 = Math.max(-100, (效果加成聚合(角色, '角色.能量消耗速度').percent || 0));
-      const 水分消耗效果 = Math.max(-100, (效果加成聚合(角色, '角色.水分消耗速度').percent || 0));
-      const 精神消耗效果 = Math.max(-100, (效果加成聚合(角色, '角色.精神消耗速度').percent || 0));
-      角色.角色能量 = clamp(同伴数值(角色, '能量') - 分钟 * 2 * 角色系数 * (1 + 能量消耗效果 / 100), 0, 3000);
-      角色.角色水分 = clamp(同伴数值(角色, '水分') - 分钟 * 2 * 角色系数 * (1 + 水分消耗效果 / 100), 0, 3000);
-      记史(顶层, '能量', '时间消耗', 角色.角色能量, 20, 角色);
-      记史(顶层, '水分', '时间消耗', 角色.角色水分, 20, 角色);
-      if (是否睡眠) {
-        角色.角色精神 = clamp((角色.角色精神 ?? 100) + (分钟 / 60) * 10 * (1 + Math.max(-100, (效果加成聚合(角色, '角色.精神恢复速度').percent || 0)) / 100), 0, 100); // 恢复型效果封底 -100%
-        记史(顶层, '精神', '睡眠恢复', 角色.角色精神, 20, 角色);
-      } else {
-        角色.角色精神 = clamp((角色.角色精神 ?? 100) - (分钟 / 12) * 角色系数 * (1 + 精神消耗效果 / 100), 0, 100);
-        记史(顶层, '精神', '时间消耗', 角色.角色精神, 20, 角色);
-      }
-    });
+  for (const [角色, { 实睡, 回复, 精神损耗, 是同行 }] of 同伴睡眠恢复) {
+    if (角色.角色生命状态 !== '存活' || (角色.角色健康 ?? 100) <= 0) continue;
+    角色.角色精神 = clamp(同伴数值(角色, '精神') + 回复 - 精神损耗, 0, 100);
+    记史(顶层, '精神', '睡眠恢复', 角色.角色精神, 20, 角色);
+    if (!是同行 || !(角色.角色水分 > 0 && 角色.角色能量 > 0)) continue;
+    const 上限 = 健康恢复上限({ 疾病: 角色.角色疾病 });
+    if (!(角色.角色健康 < 上限)) continue;
+    const 本人 = { 装备: 角色.角色装备, 效果状态: 角色.角色效果状态, 疾病: 角色.角色疾病 };
+    const 温暖分钟 = 段内温差({ 顶层, 主角: 本人 }, 实睡, 本段附加环境)
+      .reduce((累计, [起, 止, 温差]) => 累计 + (温差 > 0 ? 止 - 起 : 0), 0);
+    if (!(温暖分钟 > 0)) continue;
+    const 前 = 角色.角色健康;
+    角色.角色健康 = clamp(前 + 温暖分钟 / 60 * 2, 0, 上限);
+    记史(顶层, '健康', '睡眠恢复', 角色.角色健康, 20, 角色, 前);
   }
 
   // —— 技能冷却（灾殃专属：按实际战斗经过时长递减；非战斗不递减）——
-  if (战斗中) {
+  if (战斗分钟 > 0) {
+    const 本段起 = 当前自然疾病批次.起始毫秒;
+    const [战斗起, 战斗止] = 灾殃战斗时段(本段起, 本段起 + 分钟 * 60000, 旧战斗中, 战斗中) ?? [NaN, NaN];
     Object.entries(数据.敌人?.感染者敌人 || {}).forEach(([id, e]) => {
       if (!e?.技能冷却) return;
+      const 档 = 数据.敌人?.['灾殃与尸山血海档案']?.[id];
+      if (战斗中 && 档?.技能冷却 && Object.keys(档.技能冷却).length) {
+        const 上次 = 时间基准ms(档.上次记录时间);
+        if (Number.isFinite(上次) && 战斗起 >= 上次 && 战斗起 - 上次 <= 60000) {
+          const 已有新发动 = 技能 => {
+            const 现 = 时间基准ms(e.技能使用记录?.[技能]), 原 = 时间基准ms(档.技能使用记录?.[技能]);
+            return Number.isFinite(现) && (Number.isFinite(原) ? 现 > 原 : 现 >= 战斗起);
+          };
+          for (const [技能, 剩余] of Object.entries(档.技能冷却)) {
+            if (!已有新发动(技能)) e.技能冷却[技能] = 剩余;
+          }
+          for (const [技能, 发动] of Object.entries(档.技能使用记录 || {})) {
+            if (!已有新发动(技能)) (e.技能使用记录 ||= {})[技能] = 发动;
+          }
+        }
+        delete 档.技能冷却;
+        delete 档.技能使用记录;
+      }
       Object.keys(e.技能冷却).forEach(k => {
-        const 发动 = new Date(e.技能使用记录?.[k]).getTime(), 现在 = new Date(顶层.时间).getTime();
-        const 经过秒 = Number.isFinite(发动) && Number.isFinite(现在) ? Math.min(分钟 * 60, Math.max(0, (现在 - 发动) / 1000)) : 分钟 * 60;
+        const 发动 = 时间基准ms(e.技能使用记录?.[k]);
+        const 经过秒 = Number.isFinite(发动) && Number.isFinite(战斗止)
+          ? Math.min(战斗分钟 * 60, Math.max(0, (战斗止 - 发动) / 1000)) : 战斗分钟 * 60;
         e.技能冷却[k] = Math.max(0, (Number(e.技能冷却[k]) || 0) - 经过秒);
         // 技能使用记录（"距上次使用"数据源）由解析助手发动技能时填报（冷代码不自动检测——
         // 冷却中递减与"归零后再次发动"在结算窗口内无法可靠区分，自动检测会漏记/误记；冷代码只维护转档/继承/恢复同步）
       });
-      // 脱战继承：档案有冷却且 60 秒内重新交战则继承（灾殃恢复规则；技能使用记录一并继承，时间不重置）
-      const 档 = 数据.敌人?.['灾殃与尸山血海档案']?.[id];
-      if (档 && 档.技能冷却 && Object.keys(档.技能冷却).length) {
-        const 上次 = 档.上次记录时间 ? new Date(档.上次记录时间).getTime() : 0;
-        if (new Date(顶层.时间).getTime() - 上次 <= 60000) {
-          Object.assign(e.技能冷却, 档.技能冷却);
-          if (档.技能使用记录 && Object.keys(档.技能使用记录).length) { e.技能使用记录 = e.技能使用记录 || {}; Object.assign(e.技能使用记录, 档.技能使用记录); }
-        }
-        delete 档.技能冷却; // 继承后清空，超时则重置（档案不再保留）
-        delete 档.技能使用记录;
-      }
     });
-  } else {
+  }
+  if (!战斗中) {
     Object.entries(数据.敌人?.感染者敌人 || {}).forEach(([id, e]) => {
       const 有冷 = e?.技能冷却 && Object.keys(e.技能冷却).length;
       const 有录 = e?.技能使用记录 && Object.keys(e.技能使用记录).length;
@@ -18495,19 +20072,23 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
     });
   }
 
-  结算铜毒(数据, 分钟, 当前自然疾病批次.起始毫秒);
+  结算铜毒(数据, 分钟, 当前自然疾病批次.起始毫秒, 时间前态);
 
   // —— 灾殃恢复：档案"恢复中"且非战斗时每分钟累计休息 +1；满完全恢复阈值（480）完全恢复 ——
   Object.entries(数据.敌人?.['灾殃与尸山血海档案'] || {}).forEach(([id, 档]) => {
     if (!档 || 档.敌人类型 !== '灾殃') return;
-    if (!战斗中 && 档.当前状态 === '恢复中') {
-      档.累计休息时间 = (档.累计休息时间 || 0) + 分钟;
+    const 此时休息 = !战斗中 && 档.当前状态 === '恢复中';
+    const 前档 = 时间前态?.敌人?.['灾殃与尸山血海档案']?.[id];
+    const 原本休息 = 前档 ? !旧战斗中 && 前档.当前状态 === '恢复中' : 此时休息;
+    const 休息分钟 = 分钟 * (Number(原本休息) + Number(此时休息)) / 2;
+    if (休息分钟 > 0) {
+      档.累计休息时间 = (档.累计休息时间 || 0) + 休息分钟;
       if (档.累计休息时间 >= (档.完全恢复阈值 || 480)) {
         档.整体状态 = '完整';
         档.累计休息时间 = 0;
         档.技能冷却 = {};
         档.技能使用记录 = {}; // 完全恢复：冷却与使用记录一并重置
-        档.当前状态 = '休眠'; // 完全恢复后退出恢复中（否则 恢复中 恒真→每 480 分钟无限重复"完全恢复"，UI 档签永远显示 恢复中）
+        if (此时休息) 档.当前状态 = '休眠'; // 完全恢复后退出恢复中（否则 恢复中 恒真→每 480 分钟无限重复"完全恢复"，UI 档签永远显示 恢复中）
         const 实体 = 数据.敌人?.感染者敌人?.[id];
         if (实体) { 实体.技能使用记录 = {}; 实体.技能冷却 = {}; if (实体.敌人状态) 实体.敌人状态.整体状态 = '完整'; } // 完全恢复：排出所有铜制物 + 冷却/记录同步清零 + 实体伤势复原
       }
@@ -18516,8 +20097,7 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
 
   // —— 物品机制：效果状态计时（归零移除）——
   结算效果状态(数据, 分钟);
-  // —— 物品机制：制作碎片时间推进（仅在行动标签"制作"+非战斗/非跳跃中；制作速度效果加速；达成转成品）——
-  结算制作(数据, 分钟, 跳跃中, 战斗中);
+  清不满足的制作标记(数据, 分钟 > 0 && !跳跃中 && !战斗中);
     } finally {
       当前自然疾病批次 = 外层自然疾病批次;
     }
@@ -18529,14 +20109,6 @@ function 冷原结算(数据, 分钟, 是否睡眠, 跳跃中 = false, 事件 = 
 // ============================================================
 // 食物消耗优先级（默认）：稳定来源/庇护所 > 临期 > 长保质期 > 感染者肉 > 短过期 1~7 天 > 长过期 7 天以上
 // ============================================================
-function 食物优先级(it, 今天) {
-  const 名 = it.物品名 || '';
-  if (/感染|秽行|尸|凶搏/.test(名) && /肉/.test(名)) return 2; // 感染者肉（高温处理）第三优先
-  const 保质 = it.食物专属?.食物保质期 ? new Date(it.食物专属.食物保质期).getTime() : Infinity;
-  const 剩余天 = Number.isFinite(保质) ? Math.floor((保质 - 今天) / 86400000) : 3650;
-  if (剩余天 < 0) return 剩余天 <= -7 ? 4 : 3; // 长过期最后，短过期倒数第二
-  return 剩余天 <= 7 ? 0 : 1; // 临期最先，长保质期次之
-}
 
 function 营养类别列表(值) {
   return [...new Set((Array.isArray(值) ? 值 : []).filter(x => ['蛋白质', '碳水', '脂肪', '维生素', '水分'].includes(x)))];
@@ -18550,7 +20122,7 @@ function 清理饮食窗口(主角, 顶层) {
   if (!最近 || typeof 最近 !== 'object' || !当日) return;
   for (const 日期 of Object.keys(最近)) {
     const 差 = (Date.parse(当日 + 'T00:00:00Z') - Date.parse(日期 + 'T00:00:00Z')) / 86400000;
-    if (!Number.isFinite(差) || 差 < 0 || 差 > 2) delete 最近[日期];
+    if (!Number.isFinite(差) || 差 < 0 || 差 >= 5) delete 最近[日期];
   }
 }
 function 餐次仍有效(餐次, 顶层) {
@@ -18559,14 +20131,14 @@ function 餐次仍有效(餐次, 顶层) {
   const 当日 = 饮食日期(顶层.时间), 餐日 = 饮食日期(餐次.发生时间);
   if (!当日 || !餐日 || 时间基准ms(餐次.发生时间) > 时间基准ms(顶层.时间)) return false;
   const 天差 = (Date.parse(当日 + 'T00:00:00Z') - Date.parse(餐日 + 'T00:00:00Z')) / 86400000;
-  return 天差 >= 0 && 天差 <= 2 && typeof 餐次.餐次ID === 'string' && 餐次.餐次ID !== '' && typeof 餐次.食物名 === 'string' && 餐次.食物名 !== '' && 餐次.数量 > 0;
+  return 天差 >= 0 && 天差 < 5 && typeof 餐次.餐次ID === 'string' && 餐次.餐次ID !== '' && typeof 餐次.食物名 === 'string' && 餐次.食物名 !== '' && 餐次.数量 > 0;
 }
 function 清理已结餐次(顶层) {
   const 派 = 顶层?._派生;
   if (!派 || !Array.isArray(派.已结餐次)) return;
   派.已结餐次 = 派.已结餐次.filter(x => 餐次仍有效(x, 顶层));
 }
-function 补最近三天(主角, 顶层, 名列表, 覆盖 = [], 发生时间 = 顶层?.时间) {
+function 补近期饮食(主角, 顶层, 名列表, 覆盖 = [], 发生时间 = 顶层?.时间) {
   const 键 = 饮食日期(发生时间);
   if (!键 || !Array.isArray(名列表) || !名列表.some(x => typeof x === 'string' && x)) return;
   清理饮食窗口(主角, 顶层);
@@ -18583,7 +20155,7 @@ function 登记已结餐次(数据, 食物名, 数量, 覆盖) {
   const 顶层 = 数据.顶层, 主角 = 数据.主角;
   if (!顶层 || !主角 || !饮食日期(顶层.时间)) return;
   const 营养 = 营养类别列表(覆盖);
-  补最近三天(主角, 顶层, [食物名], 营养);
+  补近期饮食(主角, 顶层, [食物名], 营养);
   const 派 = 顶层._派生 || (顶层._派生 = {});
   清理已结餐次(顶层);
   const 线 = 派.时间线状态?.当前序号;
@@ -18614,7 +20186,7 @@ function 处理营养补记(数据) {
     if (!餐次仍有效(餐, 副本.顶层) || 餐.发生时间 !== 项.发生时间 || 餐.食物名 !== 项.食物名 || !覆盖.length) continue;
     餐.覆盖营养 = 营养类别列表([...(餐.覆盖营养 || []), ...覆盖]);
     餐.待补营养 = false;
-    补最近三天(副本.主角, 副本.顶层, [餐.食物名], 餐.覆盖营养, 餐.发生时间);
+    补近期饮食(副本.主角, 副本.顶层, [餐.食物名], 餐.覆盖营养, 餐.发生时间);
   }
   副派.营养补记申报 = [];
   就地同步(数据, 副本);
@@ -18624,8 +20196,11 @@ const 洗澡健康恢复 = 2;
 // 健康恢复上限 = 最严重未治愈/治愈中疾病危急度 × 10（睡眠恢复与洗澡恢复共用；健康 91~100 时危急度 10 的疾病不阻止恢复）
 function 健康恢复上限(主角) {
   let 上限 = 100;
-  Object.values(主角?.疾病 || {}).forEach(d => { if (d && (d.状态 === '未治愈' || d.状态 === '治愈中')) 上限 = Math.min(上限, (Number(d.危急度) || 10) * 10); });
+  Object.values(主角?.疾病 || {}).forEach(d => { if (d && ['未治愈', '治愈中', '抑制中'].includes(d.状态)) 上限 = Math.min(上限, (Number(d.危急度) || 10) * 10); });
   return 上限;
+}
+function 有效健康(健康, 疾病) {
+  return Math.min(Number(健康), 健康恢复上限({ 疾病 }));
 }
 // 物品 状态效果专属 → 宿主的 效果状态 / 角色效果状态（防叠=同来源+同目标+同类型只刷新时长，不叠加数值）
 // 食用与使用共用：食物型效果物品（如咖啡）走饮食请求，非食物效果物品走使用请求
@@ -18665,6 +20240,11 @@ function 处理洗澡请求(数据) {
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 请求 = 派.洗澡请求;
   if (!请求 || typeof 请求 !== 'object') return;
+  if (主角.生命状态 !== '存活' || !(Number(主角.健康) > 0)) {
+    记无日志结果(顶层, '洗澡结果', '身体已无法行动');
+    派.洗澡请求 = null;
+    return;
+  }
   const 耗时0 = 时间基准ms(顶层.时间);
   const 耗时 = Number.isFinite(耗时0) ? 耗时0 : Date.now();
   const 上次0 = 时间基准ms(派.最后洗澡时间);
@@ -18682,73 +20262,102 @@ function 处理洗澡请求(数据) {
   派.洗澡请求 = null;
 }
 
-// 多天跳跃每日自动进食：先按优先级扣背包食物，再补入能量/水分（缺口从能量条净扣减）
-function 冷原自动进食一日(数据, 当日分钟, 预演 = false) {
-  if (!Number.isFinite(Number(当日分钟)) || Number(当日分钟) <= 0) return { 缺口Cal: 0, 缺口ml: 0 }; // 预演=true：只算计划、不改任何数据（供「先判打断、后提交」）
-  const 顶层 = 数据.顶层 || (数据.顶层 = {});
-  const 主角 = 数据.主角 || (数据.主角 = {});
-  const 成就库 = 顶层.成就系统?.成就库;
-  const 能量上限 = Math.round(应用加成(3000, 加成聚合(成就库, '主角.能量上限')));
-  const 水分上限 = Math.round(应用加成(3000, 加成聚合(成就库, '主角.水分上限')));
-  const 需Cal = 当日分钟 * 2, 需ml = 当日分钟 * 2; // 每天 2880 Cal / 2880 ml（= 每分钟 2）
-  // 优先级 1：存在稳定食物水源来源或处于庇护所内 → 不消耗背包，能量与水分自动补充满
-  if (顶层.情境标志?.处于庇护所 || 顶层._派生?.跳跃稳定水源) {
-    if (预演) return { 缺口Cal: 0, 缺口ml: 0 };
-    主角.能量 = clamp((主角.能量 ?? 0) + 需Cal, 0, 能量上限);
-    主角.水分 = clamp((主角.水分 ?? 0) + 需ml, 0, 水分上限);
-    记史(顶层, '能量', '跳跃进食', 主角.能量);
-    记史(顶层, '水分', '跳跃进食', 主角.水分);
-    登记已结餐次(数据, '稳定来源标准餐', 1);
-    return { 缺口Cal: 0, 缺口ml: 0 };
-  }
-  const 转化率 = 1 + (加成聚合(成就库, '主角.饮食转化效率').percent || 0) / 100; // 成就 饮食转化效率：跳跃自动进食同样生效
-  const 背包 = 背包栏(主角);
-  const 今天 = 时间基准ms(顶层.时间); // 宽松基准：写作「2025年9月5日 10:00」等也能解析（NaN 时过期判定自然跳过）
-  const 队列 = 背包
-    .filter(it => it && it.食物专属)
-    .map(it => ({ 物品名: it.物品名, it, 序: 食物优先级(it, 今天) }))
-    .sort((a, b) => a.序 - b.序);
-  let 得Cal = 0, 得ml = 0, 吃过期 = false;
-  const 已食名 = new Set();
-  const 已食份 = new Map();
-  const 扣减计划 = []; // { it, 剩份 }（0=吃光整条）
-  for (const { 物品名, it } of 队列) {
-    if (得Cal >= 需Cal && 得ml >= 需ml) break;
-    const 该物水 = Number(it.食物专属.食物水分) || 0;
-    // 热量已满足、只差水分，而该物不补水（干燥/高盐食物，水分为负）→ 跳过，防「为凑水吃光干燥食物」
-    if (得Cal >= 需Cal && 得ml < 需ml && 该物水 <= 0) continue;
-    let 份 = it.是否堆叠 ? (Number(it.物品数量) || 0) : 1;
-    while (份 > 0 && (得Cal < 需Cal || (得ml < 需ml && 该物水 > 0))) {
-      份--;
-      得Cal += (Number(it.食物专属.食物热量) || 0) * 转化率;
-      得ml += (Number(it.食物专属.食物水分) || 0) * 转化率;
-      已食名.add(物品名);
-      已食份.set(物品名, (已食份.get(物品名) || 0) + 1);
-      if (食物优先级(it, 今天) >= 3 || /感染|秽|尸/.test(物品名)) 吃过期 = true;
-    }
-    扣减计划.push({ it, 份 });
-  }
-  // 缺口只对「净补充为正」的情形计算：食物水分为负（干燥/高盐）时 得ml 本身已是净扣减，不能再叠加缺口
-  const 缺口Cal = Math.max(0, 需Cal - Math.max(0, 得Cal));
-  const 缺口ml = Math.max(0, 需ml - Math.max(0, 得ml));
-  if (预演) return { 缺口Cal, 缺口ml }; // 只报计划（不扣背包、不改数值），由调用方在不打断时才提交
-  // —— 提交段：以下为真实写入 ——
-  for (const x of 扣减计划) { if (x.份 <= 0) 背包移除(主角, x.it); else if (x.it.是否堆叠) x.it.物品数量 = x.份; }
-  if (吃过期) { const 派 = 顶层._派生 || (顶层._派生 = {}); 派.跳跃食用过期食物 = true; } // 供世界书"食物规则"做致病判定与疾病打断
-  // 使用待办联动：跳跃自动进食已吃掉的食物 → 机械消费对应食用待办（点击意图已被自动进食吸收，防跳跃后重复结算）
-  for (const 名 of 已食名) 消费使用待办(数据, '食用', 名, Infinity, null);
-  // 仅提交实际摄入的食物与份数，营养未明的餐次保留补记依据。
-  for (const [名, 份] of 已食份) 登记已结餐次(数据, String(名 || '食物'), 份);
-  主角.能量 = clamp((主角.能量 ?? 0) + 得Cal - 缺口Cal, 0, 能量上限); // 食物不足部分从能量条净扣减
-  主角.水分 = clamp((主角.水分 ?? 0) + 得ml - 缺口ml, 0, 水分上限);
-  记史(顶层, '能量', '跳跃进食', 主角.能量);
-  记史(顶层, '水分', '跳跃进食', 主角.水分);
-  return { 缺口Cal, 缺口ml };
+function 读驻留条件(顶层) {
+  const 情境 = 顶层?.情境标志;
+  return 情境?.驻留条件 ?? '危险';
 }
+function 可安全驻留(顶层) {
+  return ['可歇脚', '可补给'].includes(读驻留条件(顶层)) && !战斗中判定(顶层);
+}
+function 跳跃补给许可(申报, 不可用 = false) {
+  const 许可分钟 = 值 => !不可用
+    && Number.isFinite(值) && 值 > 0 ? 值 : 0;
+  return { 食物分钟: 许可分钟(申报?.食物分钟), 饮水分钟: 许可分钟(申报?.饮水分钟) };
+}
+function 跳跃资源消耗(主角, 目标, 分钟, 覆盖 = 0) {
+  const 消耗至 = 时长 => 时长 > 0 ? 时长 * 2 * (1 + 段内效果百分比(主角, 目标, 时长) / 100) : 0;
+  return Math.max(0, 消耗至(分钟) - 消耗至(覆盖));
+}
+
+
+// 身体变化只切分结算时段，分点之后仍按实际结果继续。
+function 跳跃身体分点(数据, 分钟, 睡眠, 补给, 起时) {
+  const 主 = 数据.主角, 顶 = 数据.顶层;
+  const 战斗 = !睡眠 && 战斗中判定(顶);
+  const 行动 = 战斗 ? 3 : !睡眠 && hasTag(顶.行动标签, '制作') ? 2 : 1;
+  const 资源基础 = 睡眠 ? 2 * 睡眠资源倍率 : 2;
+  let 下一点 = 分钟;
+  for (const [资源, 周期, 覆盖, 供量, 基础] of [
+    ['能量', 60, 补给?.食物分钟, 补给?.得Cal, 资源基础 * 行动],
+    ['水分', 60, 补给?.饮水分钟, 补给?.得ml, 资源基础 * (战斗 ? 3 : 1)],
+    ['精神', 120, 0, 0, 睡眠 ? 0 : 行动 / 12],
+  ]) {
+    if (资源 === '精神' && 睡眠) continue;
+    const 初值 = Math.max(0, Number(主[资源] ?? (资源 === '精神' ? 100 : 3000))) + (供量 || 0);
+    const 速率 = 基础 * (1 + 段内效果百分比(主, '主角.' + 资源 + '消耗速度', 分钟) / 100);
+    const 已缺 = 初值 > 0 || 覆盖 > 0 ? 0 : (Number(主.健康累计缺失时长?.[资源 + '为0']) || 0);
+    const 待损血 = (覆盖 || 0) + (初值 > 0 ? (速率 > 0 ? 初值 / 速率 : Infinity) : 0)
+      + Math.max(1, 周期 - 已缺 % 周期);
+    下一点 = Math.min(下一点, 待损血);
+  }
+  const 感染 = 主.感染倒计时;
+  if (感染?.是否感染 === true && (感染.感染来源 === '创伤' || 顶.当前难度 !== '天灾')) {
+    const 起 = 时间基准ms(起时), 健康 = 有效健康(主.健康 ?? 100, 主.疾病);
+    if (Number.isFinite(起) && Number.isFinite(健康)) {
+      const 偏移 = Math.max(0, (人类感染起点(感染, 起) - 起) / 60000);
+      下一点 = Math.min(下一点, 偏移 + Math.max(1 / 60, 健康));
+    }
+  }
+  return Math.min(分钟, Math.ceil(下一点 * 60 - 1e-8) / 60);
+}
+
+
 
 // ============================================================
 // 可安全跳跃至与限制因素（跳跃请求中维护；写回 顶层.跳跃时间 并镜像 _派生）
 // ============================================================
+const 场景污染预估说明 = '按当前场景与口罩防护估算暴露到达感染阈值的时刻';
+function 场景污染时限(数据, 现在) {
+  const 顶 = 数据.顶层, 主 = 数据.主角 || {};
+  if (!感染度门槛(顶) || 环境污染度门控(顶)) return null;
+  const 环序 = { 清朗: 0, 灰霾: 1, 暗雾: 2, 瘴流: 3 };
+  const 级序 = { 高暴露: 0, 中暴露: 1, 低暴露: 2, 无暴露: 3 };
+  const 需求 = 环序[顶.环境感染度];
+  if (!需求) return null;
+  const 时限 = (装备, 暴露, 感染, 等级, 耗尽后) => {
+    if (!感染 || 感染.是否感染 === true || !暴露) return Infinity;
+    const 耐久 = Number(取佩戴口罩(装备)?.口罩专属?.口罩可用剩余时长) || 0;
+    if (级序[等级] >= 需求 && (!(耐久 > 0) || 级序[耗尽后] >= 需求)) return Infinity;
+    const 现有暴露 = 等级 === '无暴露' ? Math.max(0, Number(暴露.累计暴露时长) - 耐久) : Number(暴露.累计暴露时长);
+    return (级序[等级] >= 需求 ? 耐久 : 0) + Math.max(0, 60 - (现有暴露 || 0));
+  };
+  const 主耐受 = 加成聚合(顶.成就系统?.成就库, '主角.殃尘暴露耐受');
+  let 剩余 = 时限(主.装备, 主.暴露度, 主.感染倒计时, 算暴露等级最终(顶, 主.装备), 提升暴露等级('中暴露', 主耐受));
+  for (const 名 of asArr(主.同行栏)) {
+    const 同伴 = 同行装备角色(数据, 名);
+    if (!同伴 || ['死亡', '感染转化'].includes(同伴.角色生命状态)) continue;
+    剩余 = Math.min(剩余, 时限(同伴.角色装备, 同伴.角色暴露度, 同伴.角色感染倒计时, 算暴露等级(同伴.角色装备), '中暴露'));
+  }
+  return Number.isFinite(剩余) ? { 因素: '环境威胁', 预计安全至: addMin(现在, 剩余), 说明: 场景污染预估说明 } : null;
+}
+
+function 预计主角健康耗尽(数据, now) {
+  const { 顶层, 主角 } = 数据;
+  const 数 = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+  let 速率 = 0;
+  if (数(主角.能量) <= 0) 速率 += 1 / 60;
+  if (数(主角.水分) <= 0) 速率 += 1 / 60;
+  if (数(主角.精神) <= 0) 速率 += 1 / 120;
+  const 温差v = 算温差(数据);
+  if (温差v >= -3 && 温差v < 0) 速率 += 1 / 10;
+  if (人类感染生效(主角.感染倒计时, 顶层)) 速率 += 1;
+  Object.values(主角.疾病 || {}).forEach(d => {
+    if (d && d.状态 === '未治愈' && d.健康损失明细 && 恶化触发(d.健康损失明细.触发条件, 数据) && d.健康损失明细.间隔分钟 > 0)
+      速率 += 疾病每次健康损失(d.健康损失明细) / d.健康损失明细.间隔分钟;
+  });
+  return 速率 > 0 ? addMin(now, 有效健康(数(主角.健康), 主角.疾病) / 速率) : null;
+}
+
 function 可安全跳跃至计算(数据) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 主角 = 数据.主角 || (数据.主角 = {});
@@ -18770,29 +20379,19 @@ function 可安全跳跃至计算(数据) {
   const 水分安全 = addMin(now, (数(主角.水分) / (2 * Math.max(0.02, 1 + 水分消耗效果 / 100))) + 60);
   // 精神安全 = 当前时间 + 当前精神×12÷精效分钟 + 120 分钟（恍惚缓冲）
   const 精神安全 = addMin(now, (数(主角.精神) * 12 / Math.max(0.02, 1 + 精神消耗效果 / 100)) + 120);
-  // 健康风险 = 当前时间 + 按当前已激活恶化条件与健康损失速率推算的健康归零时间
-  let 速率 = 0;
-  if (数(主角.能量) <= 0) 速率 += 1 / 60;
-  if (数(主角.水分) <= 0) 速率 += 1 / 60;
-  if (数(主角.精神) <= 0) 速率 += 1 / 120;
-  const 温差v = 算温差(数据);
-  if (温差v >= -3 && 温差v < 0) 速率 += 1 / 10;
-  if (主角.感染倒计时?.是否感染) 速率 += 1;
-  Object.values(主角.疾病 || {}).forEach(d => {
-    if (d && d.状态 === '未治愈' && d.健康损失明细 && 恶化触发(d.健康损失明细.触发条件, 数据) && d.健康损失明细.间隔分钟 > 0)
-      速率 += 疾病每次健康损失(d.健康损失明细) / d.健康损失明细.间隔分钟;
-  });
-  const 健康安全 = 速率 > 0 ? addMin(now, 数(主角.健康) / 速率) : null;
+  const 健康安全 = 预计主角健康耗尽(数据, now);
   const 条目 = [
-    { 因素: '能量饥饿', 预计安全至: 能量安全, 说明: `能量将在 ${能量安全.slice(11, 16)} 耗尽，60 分钟后开始扣健康` },
-    { 因素: '水分缺失', 预计安全至: 水分安全, 说明: `水分将在 ${水分安全.slice(11, 16)} 耗尽，60 分钟后开始扣健康` },
-    { 因素: '精神恍惚', 预计安全至: 精神安全, 说明: `精神将在 ${精神安全.slice(11, 16)} 耗尽，120 分钟后开始扣健康` },
+    { 因素: '能量饥饿', 预计安全至: 能量安全, 说明: `若未进食，预计此时开始因饥饿损失健康` },
+    { 因素: '水分缺失', 预计安全至: 水分安全, 说明: `若未饮水，预计此时开始因缺水损失健康` },
+    { 因素: '精神恍惚', 预计安全至: 精神安全, 说明: `若未休息，预计此时开始因疲劳损失健康` },
   ];
   if (健康安全) 条目.push({ 因素: '健康风险', 预计安全至: 健康安全, 说明: '按当前恶化/感染速率推算的健康归零时刻' });
   // 环境威胁 / 事件打断因素由 AI 判定提供（并入排序）
   asArr(跳跃.限制因素列表).forEach(e => {
-    if (e && e.预计安全至 && (e.因素 === '环境威胁' || e.因素 === '事件打断')) 条目.push({ 因素: e.因素, 预计安全至: e.预计安全至, 说明: e.说明 || '' });
+    if (e && e.预计安全至 && e.说明 !== 场景污染预估说明 && (e.因素 === '环境威胁' || e.因素 === '事件打断')) 条目.push({ 因素: e.因素, 预计安全至: e.预计安全至, 说明: e.说明 || '' });
   });
+  const 污染时限 = 场景污染时限(数据, now);
+  if (污染时限) 条目.push(污染时限);
   条目.sort((a, b) => new Date(a.预计安全至) - new Date(b.预计安全至));
   跳跃.可安全跳跃至 = 条目.length ? 条目[0].预计安全至 : null;
   跳跃.限制因素列表 = 条目;
@@ -18804,11 +20403,10 @@ function 可安全跳跃至计算(数据) {
 }
 
 // --- 跳跃时间整块瞬态重置（任何结算完成/打断/死亡回归后立即重置）---
-// 跳跃终态清理（单一来源）：任何 失败/完成/打断 出口都必须调用——含 稳定水源 豁免复位。
-// 旧写法复位只写在结算尾部，早退出口（无效目标 / 时间不可解析）绕过它 → 残留 true 让下一次多天跳跃白补能量水分。
+// 任一跳跃终态清理本次补给许可。
 function 清跳跃终态(派) {
-  派.可安全跳跃至 = null; 派.限制因素 = null; 派.最小限制因素 = '';
-  派.跳跃稳定水源 = false;
+  派.可安全跳跃至 = null; 派.限制因素 = []; 派.最小限制因素 = '';
+  delete 派.跳跃补给;
 }
 function 重置跳跃(跳跃) {
   跳跃.跳跃状态 = '未跳跃';
@@ -18823,7 +20421,7 @@ function 重置跳跃(跳跃) {
 }
 
 // ============================================================
-// 时间跳跃结算（一天以内严格分钟；多天逐日自动进食 + 睡眠 10h；完成后整块瞬态重置）
+// 时间跳跃结算（一天以内严格分钟；按实际停点、作息和已申报食水分段；完成后整块瞬态重置）
 // ============================================================
 async function 写卡保存确认(选) {
   const 失败 = 原因 => ({ confirmed: false, layer: 'server-readback', reason: 原因 });
@@ -18974,9 +20572,9 @@ async function 检查点事务(变量, 数据, 选项 = {}) {
   const 待槽 = _.cloneDeep(目标.槽), 派 = 顶._派生 || (顶._派生 = {});
   let 队 = 回.检查点队列 || [];
   if (选项.长休 && 回.连续死亡窗口截止时间) {
-    const 激活 = Math.min(2, Math.max(0, Number(回.当前激活存档下标) || 0));
+    const 激活 = Math.min(CHECKPOINT_CAPACITY - 1, Math.max(0, Number(回.当前激活存档下标) || 0));
     for (let i = 0; i < 激活; i++) if (队[i]?.存档楼层号 != null) delete 待槽.快照['档' + 队[i].存档楼层号];
-    队 = [队[激活] || null, 队[激活 + 1] || null, 队[激活 + 2] || null];
+    队 = 队.slice(激活);
     回.连续死亡窗口截止时间 = null;
   }
   派.长休完成 = false;
@@ -18985,18 +20583,19 @@ async function 检查点事务(变量, 数据, 选项 = {}) {
   待槽.快照[档键] = 快;
   待槽.计数 = 档号;
   const 摘要 = typeof 提取场景摘要 === 'function' ? 提取场景摘要(顶, 待数据.主角 || {}) : '';
-  回.检查点队列 = [{ 检查点时间: 顶.时间 || '', 存档楼层号: 档号,
-    剧情阶段标记: 派.剧情阶段 || '', 地点: 顶.地点 || '', 场景摘要: 摘要, 备注: '' }, 队[0] || null, 队[1] || null];
+  const 新档 = { 检查点时间: 顶.时间 || '', 存档楼层号: 档号,
+    剧情阶段标记: 派.剧情阶段 || '', 地点: 顶.地点 || '', 场景摘要: 摘要, 备注: '' };
+  回.检查点队列 = Array.from({ length: CHECKPOINT_CAPACITY }, (_, i) => i === 0 ? 新档 : (队[i - 1] ?? null));
   回.最后写入检查点时间 = 顶.时间 || '';
   回.当前激活存档下标 = 0;
-  if (队[2]?.存档楼层号 != null) delete 待槽.快照['档' + 队[2].存档楼层号];
+  for (const 档 of 队.slice(CHECKPOINT_CAPACITY - 1)) if (档?.存档楼层号 != null) delete 待槽.快照['档' + 档.存档楼层号];
   待槽.死亡次数 = Number(待数据.主角?.死亡次数) || 0;
   待槽.连续死亡窗口截止时间 = 回.连续死亡窗口截止时间 || null;
   待槽.当前激活存档下标 = 0;
   if (选项.长休) {
     const 写 = 取共享接口('写长休结果');
     if (typeof 写 !== 'function') return 拒('长休回执桥缺失');
-    写(顶, '成功（长休完成，已写入第 ' + 档号 + ' 档 · ' + String(顶.时间 || '') + '）');
+    写(顶, '成功（长休完成）');
   }
   const 待变量 = _.cloneDeep(变量); 待变量.stat_data = 待数据;
   let 已提交 = false;
@@ -19038,14 +20637,8 @@ async function 冷原跳跃结算(数据, 目标 = 检查点捕获(当前变量?
 }
 function 跳时原因转述(原因) {
   const 因 = String(原因 || '');
-  return /超过可安全跳跃至/.test(因) ? '当前身体或环境条件不足以继续'
-    : /当前时间或目标时间不可解析/.test(因) ? '当前时间或目标时间无效，这段过程未能开始'
-    : /目标时间不在当前时间之后/.test(因) ? '目标时间已经到达或过去，这段过程未能开始'
-    : /剧情阶段范围边界/.test(因) ? '这段过程无法持续到原定时刻'
-    : /多天跳跃必须处于安全环境/.test(因) ? '当前环境不足以安全度过这段时间'
-    : /背包食物\/水分不足/.test(因) ? '携带的食物或饮水不足'
-    : /暗雾\/瘴流/.test(因) ? '所在区域的暗雾或瘴流使这段等待无法进行'
-    : /能量.*水分.*归零/.test(因) ? '能量或水分耗尽'
+  return /当前时间或目标时间不可解析/.test(因) ? '当前时间或目标时间无效'
+    : /目标时间不在当前时间之后/.test(因) ? '目标时间已经到达或过去'
     : /收网时刻/.test(因) ? '当前情势使原定过程无法继续' : 因;
 }
 function 记跳时剧情通知(数据, 事实, 阶段, 原因 = '') {
@@ -19053,11 +20646,12 @@ function 记跳时剧情通知(数据, 事实, 阶段, 原因 = '') {
   if (事实.行军 || 数据.主角?.生命状态 !== '存活') return null;
   const 冷 = String(派.跳跃寒冷提醒 || '');
   const 因 = String(原因 || '');
-  const 原因文 = 跳时原因转述(因).replace('，这段过程未能开始', '');
-  const 限 = 事实.限制.map(x => `${x.因素}（预计至${x.预计安全至}${x.说明 ? '，' + x.说明 : ''}）`).join('；');
+  const 原因文 = 跳时原因转述(因);
   const 结果 = 阶段 === '未能开始' ? `这段过程未能开始，当前仍是${顶层.时间 || 事实.开始}`
     : `实际从${事实.开始}经过至${顶层.时间}${阶段 === '打断' ? '，过程提前停下' : ''}`;
-  const 正文 = `《注意！！！原计划度过这段时间至${事实.目标 || '所定时刻'}；${结果}${原因文 ? '，原因是' + 原因文 : ''}。${限 ? '过程需考虑的限制：' + 限 + '。' : ''}${冷 ? '这段时间里需要注意保暖。' : ''}请结合人物所知和可观察到的情况，在正文中描写这次经过。》`;
+  const 正文 = 因 === 跳时已经到点
+    ? '这段时间从' + 事实.开始 + '经过至' + 顶层.时间 + '。简述实际经过，必须停在眼前的变化处。' + (冷 ? '这段时间里需要注意保暖。' : '')
+    : '《注意！！！' + 结果 + (原因文 ? '，原因是' + 原因文 : '') + '。' + (冷 ? '这段时间里需要注意保暖。' : '') + '请结合人物所知描写这次经过，只写到实际结束的时刻。》';
   const 身份 = 记剧情通知事件(顶层, '时间跳跃', 正文,
     JSON.stringify([事实.开始, 事实.目标, String(顶层.时间 || ''), 阶段, 因, 冷]));
   if (!身份) throw new Error('时间跳跃通知事件存储失败');
@@ -19075,23 +20669,21 @@ function 本次跳时通知待发(顶层) {
     } catch { return false; }
   });
 }
+function 跳跃段补给(许可, 分钟) {
+  return { 食物分钟: Math.min(分钟, 许可.食物分钟), 饮水分钟: Math.min(分钟, 许可.饮水分钟) };
+}
+
 async function 跳跃结算副本(数据, 目标, 变量) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
+  const 派 = 顶层._派生 || (顶层._派生 = {});
   const 跳跃 = 顶层.跳跃时间;
   if (!跳跃 || 跳跃.跳跃状态 === '未跳跃') return;
+  if (['已执行', '被打断'].includes(跳跃.跳跃状态)) { 重置跳跃(跳跃); return; }
+  const 本楼许可 = 派.跳跃补给;
+  delete 派.跳跃补给;
   const 主角 = 数据.主角 || (数据.主角 = {});
-  const 派 = 顶层._派生 || (顶层._派生 = {});
 
-  // 请求中：先维护 可安全跳跃至/限制因素（含 AI 提供的环境威胁/事件打断因素）
-  if (跳跃.跳跃状态 === '请求中') 可安全跳跃至计算(数据);
-  const 跳时叙事事实 = { 开始: String(顶层.时间 || ''), 目标: String(跳跃.目标时间 || ''),
-    可安全至: String(跳跃.可安全跳跃至 || ''),
-    行军: !!顶层.地图系统?.移动状态,
-    限制: (Array.isArray(跳跃.限制因素列表) ? 跳跃.限制因素列表 : []).filter(x => x && x.因素 && x.预计安全至).map(x => ({
-      因素: String(x.因素), 预计安全至: String(x.预计安全至),
-      说明: x.因素 === '环境威胁' || x.因素 === '事件打断' ? String(x.说明 || '') : '' })) };
-
-
+  const 跳时叙事事实 = { 开始: String(顶层.时间 || ''), 目标: String(跳跃.目标时间 || ''), 行军: 冷取样目标?.有赶路 === true };
   // 跳跃分钟数：一律以权威时钟 顶层.时间 为起点重算（★单一来源）
   //   起点若取 AI 可写、且会跨楼持久的 跳跃前时间：第 N 楼只写"请求中"、第 N+1 楼才补 目标时间 时，
   //   起点会停在过期值上 → 分钟数被算成 (目标 - 过期起点)，能量/水分/精神按数倍扣；
@@ -19111,7 +20703,7 @@ async function 跳跃结算副本(数据, 目标, 变量) {
   if (跳跃.目标时间 && Number.isFinite(起) && Number.isFinite(止)) 跳跃.跳跃分钟数 = (止 - 起) / 60000;
   const 目标分钟 = Number(跳跃.跳跃分钟数) || 0;
   // 目标时间缺失：合法中间态 —— 维持"请求中"（可安全跳跃至/限制因素已维护，供前端展示与 AI 决策）
-  if (!跳跃.目标时间 && 目标分钟 <= 0) return;
+  if (!跳跃.目标时间 && 目标分钟 <= 0) { 可安全跳跃至计算(数据); return; }
   // 目标时间不在未来（跨楼残留 / 逆序申报 / 每轮时钟推进后过期）：跳跃无效，整块重置并给打断原因
   //   ★不再回写 顶层.时间：AI 残留字段不得让权威时钟倒退；★零分钟同样给出口（旧写法静默 return → 永久卡"请求中"）
   if (跳跃.目标时间 && 目标分钟 <= 0) {
@@ -19124,60 +20716,62 @@ async function 跳跃结算副本(数据, 目标, 变量) {
   // 跳跃期间不战斗不制作：临时剥离相关标签（防标签残留令跳跃消耗按 ×3/×2 结算），结算完成后恢复。
   //   ★剥离点必须在全部早退之后（无状态/未跳跃/缺目标/目标无效/时间不可解析都直接 return，不得吞标签）；
   //     剥离点到恢复点之间不得出现 return（当前为 0 处）——否则该出口会吞掉标签。
+  const 变化 = 冷取样目标?.驻留变更;
+  const 变化时刻 = 时间基准ms(变化?.time);
+  const 后态 = 变化?.entry?.值;
+  // 先用轮首处境，跨过已知变化时刻后再使用新的驻留条件。同一份供应只扣一次。
+  const 可供 = 跳跃补给许可(本楼许可, 冷取样目标?.有赶路 === true || 战斗中判定(顶层));
+  const 空供 = { 食物分钟: 0, 饮水分钟: 0 };
+  const 本段许可 = 时刻 => {
+    if (时刻 >= 变化时刻 && 后态 && 顶层.情境标志) 顶层.情境标志.驻留条件 = 后态;
+    return 读驻留条件(顶层) === '可补给' && 可安全驻留(顶层) ? 可供 : 空供;
+  };
+  const 至变更 = 时刻 => 变化时刻 > 时刻 ? (变化时刻 - 时刻) / 60000 : Infinity;
   const 标签备份 = 顶层.行动标签;
+  const 在途 = 冷取样目标?.有赶路 === true;
+  const 睡眠申报 = 派.本轮睡眠;
+  const 跳时睡眠 = 睡眠归时(起, 起 + 目标分钟 * 60000, 睡眠申报, !在途, hasTag(标签备份, '睡眠'));
+
+  const 仍有在制品 = () => asArr(主角.背包?.物品栏).some(x => x?.制作专属?.是否在制作 === true);
+  const 原在制作 = hasTag(标签备份, '制作') && 仍有在制品();
   顶层.行动标签 = Array.isArray(标签备份) ? 标签备份.filter(t => t !== '战斗' && t !== '制作') : 标签备份;
-  const 多天 = 目标分钟 >= 24 * 60;
-  // 强制安全界限：请求时长超过可安全跳跃至时，仅结算至安全界限并在界限处打断提醒（仅提醒；AI 置 _派生.跳跃继续消磨=true 可选择继续并按既有规则详细结算健康消耗）
-  const 急行军 = 顶层.地图系统?.移动状态?.行军模式 === '急行军';
-  const 安全限 = (!急行军 && 跳跃.可安全跳跃至 && 派.跳跃继续消磨 !== true) ? Math.max(0, minutesBetween(跳跃.可安全跳跃至, 顶层.时间)) : Infinity;
-  const 安全限打断 = () => `跳跃时长超过可安全跳跃至（${跳跃.可安全跳跃至}），强制安全界限提醒`;
-  // 跳跃期间不累计暴露时长：先记旧值，结算后恢复
-  const 暴露旧 = 主角.暴露度?.累计暴露时长;
+
+  // 只约束尚未发生的跳时，不改写已经叙述的时间、等效步行分钟或玩家输入。
+  const 剧情点 = 跳时叙事事实.行军 || 在途 ? null : 最近跳时剧情点(数据, 起);
+  const 安全限 = 剧情点 ? (剧情点.时刻 - 起) / 60000 : 决战重围收网分钟(数据, 起);
+  const 截断说明 = 剧情点 && !剧情点.重围 ? 跳时已经到点 : '推进到收网时刻（三灾殃包围网形成），过程停在此处';
+  const 本次分钟 = Math.min(目标分钟, 安全限);
+  const 多天 = 本次分钟 >= 24 * 60;
+  const 死亡说明 = '本段发生死亡';
   let 完成 = true, 打断原因 = null, 已结 = 0;
-  // 时间跳跃禁止进入暗雾/瘴流区域（以跳跃前位置快照的环境感染度为基准；灰霾区允许）
-  const 快照环 = 跳跃.跳跃前位置快照?.环境感染度;
-  if (快照环 === '暗雾' || 快照环 === '瘴流') {
-    完成 = false; 打断原因 = '时间跳跃禁止进入暗雾/瘴流区域';
-  } else if (多天) {
-    // 跳跃结束时间不得超过当前剧情阶段允许的时间范围边界（跨越须拆分为多次跳跃）
-    if (算剧情阶段(addMin(起, 目标分钟)) !== 算剧情阶段(顶层.时间)) {
-      完成 = false; 打断原因 = '跳跃结束时间超过当前剧情阶段范围边界，须拆分为多次跳跃';
-    } else if (!(顶层.情境标志?.处于庇护所 === true || 顶层._派生?.可安全长休 === true)) {
-      完成 = false; 打断原因 = '多天跳跃必须处于安全环境（庇护所/可安全长休；仅有稳定水源不等于安全环境）';
-    } else {
-      let 剩余 = Math.min(目标分钟, 安全限);
-      while (剩余 > 0 && 完成) {
-        const 当日 = Math.min(剩余, 24 * 60);
-        // 按天气基准表逐段设定基准天气/气温（清醒段用当日最高温、睡眠段用次日最低温；表外日期跳过保持现值，AI 按通用规则）
-        const 段日期 = 格式化(起 + 已结 * 60000).slice(0, 10);
-        const 段行 = 天气基准索引.get(段日期);
-        if (段行) { 顶层.天气 = 段行[2]; 顶层.气温 = 段行[4]; }
-        const 演 = 自动进食一日(数据, 当日, true); // 预演：先算缺口，不扣背包
-        if (演.缺口Cal > 0 || 演.缺口ml > 0) { 完成 = false; 打断原因 = '背包食物/水分不足以覆盖剩余跳跃天数'; break; } // 打断时不提交（防「食物白扣、时间不推进」）
-        自动进食一日(数据, 当日); // 提交：每天自动消耗 2880 Cal 食物与 2880 ml 水分
-        const 清醒 = Math.min(当日, 14 * 60);
-        await 结算(数据, 清醒, false, true);
-        已结 += 清醒;
-        const 睡 = Math.max(0, 当日 - 清醒);
-        if (睡 > 0) {
-          const 睡日期 = 格式化(起 + 已结 * 60000).slice(0, 10);
-          const 睡行 = 天气基准索引.get(睡日期);
-          if (睡行) { 顶层.天气 = 睡行[2]; 顶层.气温 = 睡行[5]; }
-          await 结算(数据, 睡, true, true); 已结 += 睡; // 默认每天睡眠 10 小时，按睡眠规则恢复健康与精神（夜间按最低温）
-        }
-        剩余 -= 当日;
-        if ((主角.能量 ?? 0) <= 0 || (主角.水分 ?? 0) <= 0) { 完成 = false; 打断原因 = '能量/水分归零，跳跃中断'; }
-        if (主角.生命状态 !== '存活') { 完成 = false; 打断原因 = '感染倒计时/健康归零触发死亡回归，跳跃中断'; }
+  if (多天) {
+    const 全程最多 = 本次分钟;
+    while (已结 < 全程最多 && 完成) {
+      const 时刻 = 起 + Math.round(已结 * 60) * 1000;
+      const 睡段 = 取当前睡段(跳时睡眠, 时刻);
+      const 许可 = 本段许可(时刻);
+      const 睡眠中 = !!睡段 && (!睡段.自动 || !当前不宜睡眠({ ...顶层, 行动标签: 标签备份 }));
+      const 下一段 = Math.min(至变更(时刻), (下一睡眠边界(跳时睡眠, 时刻) - 时刻) / 60000);
+      const 请求 = Math.min(全程最多 - 已结, 下一段);
+      // 以本段实际起点判断保质期、餐次和昼夜天气。
+      const 段起时 = 格式化(起 + Math.round(已结 * 60) * 1000);
+      顶层.时间 = 段起时;
+      const 段行 = 天气基准索引.get(段起时.slice(0, 10));
+      结算效果状态(数据, 0);
+      const 分钟 = 请求, 补给 = 跳跃段补给(许可, 分钟);
+      if (分钟 > 0) {
+        await 结算(数据, 分钟, 睡眠中, true, null, 段起时, { 补给, 睡段, 推演同行睡眠: !在途, 同行作息: 跳时睡眠 }, () => {
+          if (段行) { 顶层.天气 = 段行[2]; 顶层.气温 = 段行[睡眠中 ? 5 : 4]; }
+        });
+        已结 = Math.round((已结 + 分钟) * 60) / 60;
+        许可.食物分钟 = Math.max(0, 许可.食物分钟 - 补给.食物分钟);
+        许可.饮水分钟 = Math.max(0, 许可.饮水分钟 - 补给.饮水分钟);
       }
-      if (完成 && 安全限 < 目标分钟) { 完成 = false; 打断原因 = 安全限打断(); } // 结算至安全界限处，提醒打断
+      if (主角.生命状态 !== '存活') { 完成 = false; 打断原因 = 死亡说明; }
     }
+    if (完成 && 安全限 < 目标分钟) { 完成 = false; 打断原因 = 截断说明; }
   } else {
-    // 一天以内：无需安全环境，按跳跃分钟数严格结算能量/水分/精神消耗；能量或水分 ≤ 0 时打断并标记原因
-    // 可撑按消耗速度效果同口径折算（跳跃期间无战斗/制作标签）
-    const 撑效 = Math.max(-100, (效果加成聚合(主角, '主角.能量消耗速度').percent || 0));
-    const 撑水 = Math.max(-100, (效果加成聚合(主角, '主角.水分消耗速度').percent || 0));
-    const 可撑 = Math.min(Math.floor((主角.能量 ?? 0) / (2 * Math.max(0.02, 1 + 撑效 / 100))), Math.floor((主角.水分 ?? 0) / (2 * Math.max(0.02, 1 + 撑水 / 100))));
-    const 实际 = Math.min(目标分钟, 可撑, 安全限);
+    const 实际 = 本次分钟;
     // 跨日短跳跃：按天气基准表设定目标日基准天气/气温（同日内保持 AI 已设值不动；夜间近最低温、白天近最高温）
     const 目标日期 = 格式化(起 + 实际 * 60000).slice(0, 10);
     if (目标日期 !== 格式化(起).slice(0, 10)) {
@@ -19188,32 +20782,48 @@ async function 跳跃结算副本(数据, 目标, 变量) {
         顶层.气温 = (h >= 18 || h < 6) ? 目标行[5] : 目标行[4];
       }
     }
-    // 一天以内也可能处于睡眠（规则要求睡眠期间保留睡眠标签）：按入口已捕获的标签事实结算，与批次结算、死亡脚本的睡眠认定同口径；无睡眠标签仍按清醒
-    if (实际 > 0) await 结算(数据, 实际, hasTag(标签备份, '睡眠'), false); // 实际=0（能量/水分已归零或已到安全限）跳过结算——防 0 分钟仍按 1 轮扣架势/记史
-    已结 = 实际;
-    if (实际 < 目标分钟) {
+    while (已结 < 实际 && 主角.生命状态 === '存活') {
+      const 时刻 = 起 + Math.round(已结 * 60) * 1000;
+      const 睡段 = 取当前睡段(跳时睡眠, 时刻);
+      const 许可 = 本段许可(时刻);
+      const 有外部补给 = 许可.食物分钟 > 0 || 许可.饮水分钟 > 0;
+      const 按行动睡眠 = !跳时睡眠.length && 睡眠申报?.保持清醒 !== true && !(时间基准ms(睡眠申报?.结束) > 时间基准ms(睡眠申报?.开始));
+      const 睡眠中 = !!睡段 || 按行动睡眠 && hasTag(标签备份, '睡眠');
+      const 分钟 = Math.min(实际 - 已结, 至变更(时刻), (下一睡眠边界(跳时睡眠, 时刻) - 时刻) / 60000);
+      const 补给 = 有外部补给 ? 跳跃段补给(许可, 分钟) : null;
+      await 结算(数据, 分钟, 睡眠中, false, null, 格式化(时刻), { 补给, 睡段, 按行动睡眠, 推演同行睡眠: !在途 && (目标分钟 >= 1440 || !!睡段?.自动), 同行作息: 跳时睡眠 });
+      已结 = Math.round((已结 + 分钟) * 60) / 60;
+      if (补给) {
+        许可.食物分钟 -= 补给.食物分钟;
+        许可.饮水分钟 -= 补给.饮水分钟;
+      }
+    }
+    if (主角.生命状态 !== '存活' || 实际 < 目标分钟) {
       完成 = false;
-      打断原因 = (安全限 < 目标分钟 && 实际 >= 安全限) ? 安全限打断() : '能量或水分归零，跳跃中断';
+      打断原因 = 主角.生命状态 !== '存活' ? 死亡说明 : 截断说明;
     }
   }
   // 时间推进至已结算时刻（打断时推进至打断发生时刻；已发生消耗按实际经过时间正常结算，未执行部分作废）
   顶层.时间 = 格式化(起 + 已结 * 60000);
+  本段许可(时间基准ms(顶层.时间));
   顶层._上次结算时间 = 顶层.时间; // 防止后续时间批量结算重复扣减
-  if (主角.暴露度) 主角.暴露度.累计暴露时长 = 暴露旧 ?? 0; // 跳跃期间不累计暴露时长
   // 瞬态整块重置（结算完成或被任何方式打断后立即重置，AI 不得以残留字段推断当前时间）
   const 原因 = 打断原因;
-  顶层.行动标签 = 标签备份; // 恢复跳跃前标签（战斗/制作标签剥离结束）
+  顶层.行动标签 = 原在制作 && !仍有在制品() ? 标签备份.filter(t => t !== '制作') : 标签备份;
+  清不满足的制作标记(数据);
   重置跳跃(跳跃);
   // 镜像清空：跳跃结束/打断后 可安全跳跃至/限制因素/最小限制因素 一并清空，防残留污染后续 AI 判断
-  清跳跃终态(派); // ★含 稳定水源 豁免复位（单一来源，任何终态都走这里）
-  if (!完成) 派.跳跃打断原因 = 原因; // 打断原因镜像到 _派生（瞬态块已清空，供 AI 叙事引用）
+  清跳跃终态(派);
+  delete 派.本轮睡眠;
+  if (!完成) 派.跳跃打断原因 = 原因;
+  else if (剧情点 && !剧情点.重围 && 时间基准ms(顶层.时间) === 剧情点.时刻) 派.跳跃打断原因 = 跳时已经到点; // 打断原因镜像到 _派生（瞬态块已清空，供 AI 叙事引用）
   // 燃料与温度考量：跳跃跨时段时篝火已按燃烧时间逐段结算（火可能燃尽熄灭）；温差 < 0 → 写寒冷提醒（侧面提醒，不强制终止跳跃）
   const 附环 = Array.isArray(顶层.附加环境) ? 顶层.附加环境 : [];
   const 温差提醒 = 算温差(数据);
   派.跳跃寒冷提醒 = 温差提醒 < 0
-    ? `温差 ${温差提醒}°C 低于 0：跳跃期间寒冷${附环.includes('篝火') ? `，篝火按燃烧时间消耗（剩余 ${派.篝火剩余分钟 || 0} 分钟）` : '，无篝火保暖'}，注意添柴与保暖`
+    ? `温差 ${温差提醒}°C 低于 0：跳跃期间寒冷${附环.some(是结构化篝火) ? `，篝火按燃烧时间消耗（剩余 ${派.篝火剩余分钟 || 0} 分钟）` : '，无篝火保暖'}，注意添柴与保暖`
     : '';
-  记跳时剧情通知(数据, 跳时叙事事实, 完成 ? '完成' : 已结 > 0 ? '打断' : '未能开始', 原因);
+  记跳时剧情通知(数据, 跳时叙事事实, 完成 ? '完成' : 已结 > 0 ? '打断' : '未能开始', 派.跳跃打断原因 || 原因);
 }
 
 // ============================================================
@@ -19239,14 +20849,14 @@ function 简述值(v) {
 // 与"死亡回归存读档脚本"的队列重整同语义；释放经全局接口（存读档脚本定义），接口缺失/无事件变量时静默跳过（防存储泄漏）
 function 队列重整(回归) {
   if (!回归) return;
-  const 激活 = clamp(Number(回归.当前激活存档下标) || 0, 0, 2);
+  const 激活 = clamp(Number(回归.当前激活存档下标) || 0, 0, CHECKPOINT_CAPACITY - 1);
   const 队列 = 回归.检查点队列 || [];
   for (let i = 0; i < 激活; i++) {
     const 槽 = 队列[i];
     const 桥释放槽 = 取共享接口('释放存档楼层');
-    if (槽?.存档楼层号 != null && typeof 桥释放槽 === 'function' && 当前变量) 桥释放槽.call(globalThis, 当前变量, 槽.存档楼层号);
+    if (槽?.存档楼层号 != null && typeof 桥释放槽 === 'function' && 当前变量 && !冷取样驱动 && !冷取样目标) 桥释放槽.call(globalThis, 当前变量, 槽.存档楼层号);
   }
-  const 保留 = [队列[激活] || null, 队列[激活 + 1] || null, 队列[激活 + 2] || null];
+  const 保留 = Array.from({ length: CHECKPOINT_CAPACITY }, (_, i) => 队列[激活 + i] ?? null);
   回归.检查点队列 = 保留;
   回归.当前激活存档下标 = 0;
 }
@@ -19257,7 +20867,10 @@ function 窗口状态检查(数据) {
   if (!回归) return;
   const 截止 = 回归.连续死亡窗口截止时间;
   if (!截止) return;
-  if (new Date(顶层.时间) >= new Date(截止)) { // 当前时间 ≥ 截止时间 → 关闭窗口
+  const 死时 = 回归.本次死亡记录?.死亡时间;
+  const 本次死亡 = ['死亡', '感染转化'].includes(数据.主角?.生命状态)
+    && 死时 !== 顶层._派生?.时间线状态?.上次死亡时间 && Number.isFinite(Date.parse(死时));
+  if (new Date(本次死亡 ? 死时 : 顶层.时间) > new Date(截止)) {
     回归.连续死亡窗口截止时间 = null;
     队列重整(回归);
   }
@@ -19277,9 +20890,13 @@ function 推进生理周期(数据, 旧数据) {
   if (!顶层.时间 || !有效时间(顶层.时间)) return;
   const 今天 = 日期串(顶层.时间);
   const 上次 = 顶层._上次结算日期;
-  // 仅日期向前推进时 +1；日期回退（重roll/死亡回归恢复）时不做推进，仅重同步时钟，防止周期被错误拨快
-  if (上次 && 今天 > 上次) {
-    const 推进 = 周 => { if (周 && typeof 周 === 'object' && !Array.isArray(周)) { const d = Number(周.周期第几天) || 1; 周.周期第几天 = d >= 28 ? 1 : d + 1; } };
+  const 过天 = Math.floor((Date.parse(今天) - Date.parse(上次)) / 86400000);
+  if (过天 > 0) {
+    const 推进 = 周 => {
+      if (!周 || typeof 周 !== 'object' || Array.isArray(周)) return;
+      const 天 = clamp(Math.trunc(Number(周.周期第几天) || 1), 1, 28);
+      周.周期第几天 = (天 - 1 + 过天) % 28 + 1;
+    };
     if (主角.性别 === '女' && 主角.生理周期) { 推进(主角.生理周期); 记史(顶层, '周期', '时间推进', 主角.生理周期.周期第几天); }
     Object.values(数据.角色?.重要角色 || {}).forEach(角色 => { if (角色?.生理周期) { 推进(角色.生理周期); 记史(顶层, '周期', '时间推进', 角色.生理周期.周期第几天, 20, 角色); } });
   }
@@ -19357,7 +20974,16 @@ function 高负重(数据) {
 // ============ 规划路线（状态栏完整节点链）：逐段权威校验 + 危险段前停下 + 逐段确认 ============
 // 契约：冷代码只用自己的路网重算每段道路/分钟/风险；不信任请求携带的总分钟；任何校验失败→清请求、不移动、不写假成功。
 function 危险区域(区域) { return 区域 === '暗雾区' || 区域 === '瘴流区'; }
-function 规划链校验(链) {
+function isMapClearPeriod(time,difficulty){
+ if(time && typeof time==='object' && '时间' in time){difficulty=time.当前难度;time=time.时间;}
+ const m=String(time??'').trim().match(/^(\d{4})(?:-(\d{1,2})-(\d{1,2})|年(\d{1,2})月(\d{1,2})日)(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/u);
+ if(!m)return false;const year=Number(m[1]),month=Number(m[2]??m[4]),day=Number(m[3]??m[5]),date=new Date(Date.UTC(year,month-1,day));
+ if(m[6]!==undefined&&(Number(m[6])>23||Number(m[7])>59||Number(m[8]??0)>59))return false;
+ if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return false;
+ const dayKey=year*10000+month*100+day;
+ return difficulty==='天灾'?dayKey<20250908:dayKey<20250907||dayKey===20250907&&Number(m[6]??0)<9;
+}
+function 规划链校验(链, 时间) {
   const 段 = [];
   const 见过 = new Set();
   for (let i = 0; i < 链.length; i++) {
@@ -19368,7 +20994,7 @@ function 规划链校验(链) {
     if (i >= 链.length - 1) break;
     const e = 查找路段(链[i], 链[i + 1]);
     if (!e) return { 错误: '规划链第 ' + (i + 1) + ' 段（' + 链[i] + ' → ' + 链[i + 1] + '）没有道路' };
-    const 危 = !!(e.风险 && String(e.风险).trim()) || 危险区域((路网节点(链[i]) || {}).区域) || 危险区域((路网节点(链[i + 1]) || {}).区域);
+    const 危 = !isMapClearPeriod(时间) && (!!(e.风险 && String(e.风险).trim()) || 危险区域((路网节点(链[i]) || {}).区域) || 危险区域((路网节点(链[i + 1]) || {}).区域));
     段.push({ 起: 链[i], 止: 链[i + 1], 路段ID: e.路段ID, 时间: Number(e.时间) || 0, 风险: e.风险 || '', 危险: 危 });
   }
   if (!段.length) return { 错误: '规划链至少需要两个节点' };
@@ -19438,21 +21064,178 @@ function 移动代次(派) {
   const n = 派?.移动取消代次 ?? 0;
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
-function 行军取消身份(顶) {
+function 行军取消身份(顶, 预备段 = false) {
   const m = 顶?.地图系统?.移动状态, p = 顶?._派生, a = p?.$自动路线;
   if (!m || !m.开始时间 || !m.目标节点ID) return '';
-  return JSON.stringify([移动线号(p), 移动代次(p), p?.移动最近消费ID || '', m.开始时间, m.路线ID,
-    m.途经节点链, m.各段时间, m.总时间, m.目标节点ID, m.行军模式, a?.id || '', a?.generation ?? null]);
+  const 路线 = [移动线号(p), 移动代次(p), p?.移动最近消费ID || '', m.开始时间, m.路线ID,
+    m.途经节点链, m.各段时间, m.总时间, m.目标节点ID, m.行军模式];
+  return JSON.stringify(预备段 ? 路线 : [...路线, a?.id || '', a?.generation ?? null]);
 }
+function 读签名行军控制(顶) {
+  const c = 顶?._派生?.$行军控制, 身份 = 行军取消身份(顶, true);
+  return 身份 && c?.行程 === 身份 && c.聊天 === capturedContext.chatId && c.线 === 移动线号(顶._派生)
+    && Number.isFinite(c.已走分钟) && c.已走分钟 >= 0 ? c : null;
+}
+function 关闭签名行军本段(顶) {
+  const c = 读签名行军控制(顶), 本 = c?.本段;
+  if (!本 || 本.已结算 || 本.行程 !== c.行程) return;
+  const [起, 止, 时] = [本.起, 本.止, 顶.时间].map(时间基准ms);
+  if (![起, 止, 时].every(Number.isFinite) || 时 < 起 || 止 < 起) return;
+  if (时 < 止) { 本.止 = 顶.时间; 本.分钟 = (时 - 起) / 60000; }
+  本.已结算 = true;
+}
+function 读实际行军分钟(顶, 移动) {
+  return Math.max(0, (Number(移动.总时间) || 0) - (Number(移动.剩余分钟) || 0));
+}
+
+function 本轮步行路线(数据) {
+  const 顶 = 数据?.顶层, 地图 = 顶?.地图系统;
+  if (!地图) return null;
+  const 移 = 地图.移动状态, 余 = 地图.剩余规划, 待办 = 顶._派生?.路线待办;
+  const 自动 = 顶._派生?.$自动路线;
+  const 模式 = 移?.行军模式 ?? 余?.行军模式 ?? 待办?.行军模式 ?? '常行军';
+  const 系数 = 自动?.overloadFactor ?? (高负重(数据) ? 1.5 : 1);
+  const 链 = 移?.途经节点链?.length >= 2 ? [...移.途经节点链] : [地图.当前节点ID];
+  const 各段 = 移?.途经节点链?.length >= 2 ? [...asArr(移.各段时间)] : [];
+  let 待办链 = null;
+  if (!移 && !余 && 待办?.请求ID && 移动许可匹配(顶, 待办)) {
+    const 路段 = 路网路段(待办.路线ID);
+    const 另一端 = 路段?.起点 === 地图.当前节点ID ? 路段.终点 : 路段?.终点 === 地图.当前节点ID ? 路段.起点 : null;
+    待办链 = 待办.规划节点链?.length >= 2 ? 待办.规划节点链 : 另一端 ? [地图.当前节点ID, 另一端] : null;
+  }
+  const 尾 = 余?.节点链 ?? 待办链;
+  if (尾?.[0] === 链.at(-1)) for (let i = 1; i < 尾.length; i++) {
+    const 路段 = 查找路段(尾[i - 1], 尾[i]);
+    if (!(Number(路段?.时间) > 0)) return null;
+    链.push(尾[i]); 各段.push(Number(路段.时间) * 系数);
+  }
+  if (!各段.length || 各段.length + 1 !== 链.length || !链.includes(地图.当前节点ID)
+    || 链.some(id => !路网节点(id)) || 各段.some(n => !Number.isFinite(n) || n <= 0)) return null;
+  const 已走 = Math.max(0, Number(移?.总时间) - Number(移?.剩余分钟)) || 0;
+  return { 链, 各段, 模式, 已走, 待办: 待办链 ? 待办 : null };
+}
+
+function 步行路线参照(行程, 时间, 解析用 = false) {
+  if (!行程) return '';
+  const { 链, 各段, 已走, 模式 } = 行程;
+  const 名 = id => 解析用 ? (路网节点(id)?.名称 ?? id) + '（' + id + '）' : (路网节点(id)?.名称 || '途中');
+  const 分 = n => Number(n.toFixed(2));
+  let 累计 = 0;
+  const 路段 = 各段.map((分钟, i) => {
+    累计 += 分钟;
+    const 剩余 = Math.min(分钟, Math.max(0, 累计 - 已走));
+    const 进度 = 剩余 === 0 ? '，已走完' : (剩余 < 分钟 ? '，本段还剩' + 分(剩余) + '分钟' : '');
+    return `${名(链[i])} → ${名(链[i + 1])}，步行${分(分钟)}分钟${进度}`;
+  });
+  return [`轮首${时间}，${模式}，各段时长均为步行参考。按步行计已走${分(已走)}分钟，还剩${分(Math.max(0, 累计 - 已走))}分钟。`, ...路段].join('\n');
+}
+
+function 剧情步行申报分钟(请求, 行程) {
+  if (请求.等效步行分钟 != null) return Number(请求.等效步行分钟);
+  if (!行程 || !请求.终点节点ID) return null;
+  let 累计 = 0;
+  for (let i = 0; i < 行程.各段.length; i++) {
+    累计 += 行程.各段[i];
+    if (行程.链[i + 1] === 请求.终点节点ID && 累计 > 行程.已走) return 累计 - 行程.已走;
+  }
+  return null;
+}
+
+function 读剧情移动结算(数据, 请求, 前态, 取消) {
+  const 地图 = 数据.顶层.地图系统;
+  if (!地图 || 数据.主角?.生命状态 !== '存活') return null;
+  const 当前行程 = 本轮步行路线(数据);
+  const 行程 = 当前行程 ?? (取消 ? 本轮步行路线(前态) : null);
+  const 申报 = 剧情步行申报分钟(请求, 行程);
+  if (申报 == null) {
+    const 到 = 请求.路线ID === '本轮步行' ? null : 路网节点(请求.终点节点ID);
+    return (!取消 && 当前行程) || !到 || 到.节点ID === 地图.当前节点ID ? null : { 到 };
+  }
+  if (!行程 || !Number.isFinite(申报) || 申报 <= 0) return null;
+  const 总 = 行程.各段.reduce((sum, 分钟) => sum + 分钟, 0);
+  const 合计 = Math.min(总, 行程.已走 + 申报);
+  return 合计 > 行程.已走 ? { 行程, 总, 合计 } : null;
+}
+
+function 结算剧情移动(数据, 请求, 前态, 取消 = false) {
+  const 顶 = 数据.顶层, 地图 = 顶.地图系统, 派 = 顶._派生;
+  派.移动请求 = null;
+  const 可结算 = 读剧情移动结算(数据, 请求, 前态, 取消);
+  if (!可结算) return;
+  const 现地 = 地图.当前节点ID;
+  const 场景 = 顶.地点 && 顶.地点 !== 前态?.顶层?.地点 ? 顶.地点 : '';
+  const { 到, 行程, 总, 合计 } = 可结算;
+  if (到) {
+    if (取消) {
+      地图.剩余规划 = null;
+      派.$自动路线 = null;
+      派.$行军控制 = null;
+      派.移动许可 = null;
+      派.路线待办 = null;
+      if (派.$剧情通知) 派.$剧情通知.行军 = null;
+    }
+    地图.当前节点ID = 到.节点ID;
+    顶.地点 = 场景 || 到.名称;
+    同步环境感染度(顶, true);
+    本轮腿到达 = true;
+    return;
+  }
+  const { 链, 各段, 模式, 已走, 待办 } = 行程;
+  let 已达 = 0, 已过时长 = 0;
+  for (const 分钟 of 各段) {
+    if (已过时长 + 分钟 > 合计 + 1e-8) break;
+    已过时长 += 分钟; 已达++;
+  }
+  const 终点 = 链.at(-1), 节点 = 链[已达], 名 = id => 路网节点(id)?.名称 ?? id;
+  const 到达 = 已达 === 各段.length;
+  const 仍在途中 = !到达 && 合计 > 已过时长 + 1e-8;
+  const 原移动 = 地图.移动状态 ?? 前态?.顶层?.地图系统?.移动状态;
+  地图.当前节点ID = 节点;
+  顶.地点 = 场景 || (仍在途中 ? 名(节点) + '至' + 名(链[已达 + 1]) + '途中' : 名(节点));
+  if (现地 !== 节点) 同步环境感染度(顶, true);
+  地图.剩余规划 = null;
+  地图.移动状态 = 到达 || 取消 ? null : {
+    路线ID: 各段.length === 1 ? 原移动?.路线ID ?? 查找路段(链[0], 链[1])?.路段ID ?? null : null,
+    路线名: 名(链[0]) + ' → ' + 名(终点), 目标节点ID: 终点, 目标节点名: 名(终点),
+    途经节点链: 链, 各段时间: 各段, 总时间: 总, 剩余分钟: Math.max(0, 总 - 合计),
+    开始时间: 原移动?.开始时间 || 前态?.顶层?.时间 || 顶.时间, 行军模式: 模式, $确认后接续: false,
+  };
+  if (待办) {
+    派.移动最近消费ID = 待办.请求ID;
+    派.移动许可 = null;
+    派.路线待办 = null;
+  }
+  派.$行军控制 = null;
+  if (派.$剧情通知) 派.$剧情通知.行军 = null;
+  const 自动 = 派.$自动路线;
+  if (自动) {
+    const 边 = 仍在途中 ? 查找路段(节点, 链[已达 + 1]) : null;
+    自动.edge = 边 ? { edgeId: 边.路段ID, from: 节点, to: 链[已达 + 1],
+      walkedMinutes: 合计 - 已过时长, remainingMinutes: 已过时长 + 各段[已达] - 合计 } : null;
+    自动.lastTraversal = 链.slice(1, 已达 + 1).filter((_, i) => 各段.slice(0, i + 1).reduce((a,b) => a+b, 0) > 已走);
+    自动.status = 到达 ? 'arrived' : 取消 ? 'cancelled' : 'active';
+    自动.legStartedAt = 地图.移动状态?.开始时间 || '';
+    自动.legMinutes = 地图.移动状态?.总时间 || 0;
+    if (到达 || 取消) 自动.pendingDirection = '';
+  }
+  if (现地 !== 节点) {
+    const 真实分钟 = Math.max(0, minutesBetween(顶.时间, 前态?.顶层?.时间)) || 0;
+    记无日志结果(顶, '移动结果', { 成功: true, 到达节点ID: 节点, 到达节点名: 名(节点),
+      实际耗时: 真实分钟, 失败原因: null, 未达终点: !到达 });
+    本轮腿到达 = true;
+  }
+}
+
+
 function 清行军取消状态(数据) {
   const 顶 = 数据.顶层, p = 顶._派生 || (顶._派生 = {}), 代 = 移动代次(p);
   if (代 === null || !Number.isSafeInteger(代 + 1)) throw Error('行军取消代次不可分配');
   p.移动取消代次 = 代 + 1; p.移动许可 = null; p.移动请求 = null; p.路线待办 = null;
-  p.移动状态 = null; p.移动路线情报 = null; p.$行军控制 = null;
+  p.移动状态 = null; p.$行军控制 = null;
   p.$自动路线 = null; p.$地图待处理 = null; p.地图目标选择 = null;
   if (顶.地图系统) { 顶.地图系统.移动状态 = null; 顶.地图系统.剩余规划 = null; }
   if (顶.跳跃时间) 重置跳跃(顶.跳跃时间);
-  清跳跃终态(p); p.跳跃继续消磨 = false;
+  清跳跃终态(p);
   if (p.$剧情通知) p.$剧情通知.行军 = null;
 }
 function 移动几何(x) {
@@ -19475,7 +21258,7 @@ function 移动拒绝后保留权威(顶) {
       派.移动取消代次 = 移动代次(p) ?? 0;
       派.移动最近消费ID = p.移动最近消费ID ?? '';
       派.路线待办 = _.cloneDeep(p.路线待办 ?? null);
-      派.移动状态 = _.cloneDeep(p.移动状态 ?? null); 派.移动路线情报 = _.cloneDeep(p.移动路线情报 ?? null);
+      派.移动状态 = _.cloneDeep(p.移动状态 ?? null);
       if (顶.地图系统) {
         顶.地图系统.移动状态 = _.cloneDeep(真.地图系统?.移动状态 ?? null);
         顶.地图系统.剩余规划 = _.cloneDeep(真.地图系统?.剩余规划 ?? null);
@@ -19569,7 +21352,7 @@ async function 移动状态事务(动作, 楼号, 路线, 预期ID, 生成仍在
     if (动作 === '取消') {
       if (!Number.isSafeInteger(代 + 1)) return null;
       p.移动取消代次 = 代 + 1; p.移动许可 = null;
-      p.路线待办 = null; p.移动请求 = null; p.移动状态 = null; p.移动路线情报 = null;
+      p.路线待办 = null; p.移动请求 = null; p.移动状态 = null;
       if (顶.地图系统) { 顶.地图系统.移动状态 = null; 顶.地图系统.剩余规划 = null; }
     } else if (动作 === '撤票') {
       if (!预期ID || p.移动许可?.请求ID !== 预期ID) return null;
@@ -19692,8 +21475,19 @@ async function 生成前移动票据(type, 干跑, 基线, 本代) {
 async function 冷原路径移动结算(数据, 目标 = 检查点捕获(当前变量?.stat_data === 数据 ? 当前变量 : {stat_data:数据}), 变量 = 当前变量?.stat_data === 数据 ? 当前变量 : 目标?.值) {
   if (检查点在途()) return {取消:true};
   const 原串=JSON.stringify(数据), 副本=_.cloneDeep(数据);
+  const 原行程 = 副本.顶层?.地图系统?.移动状态, 请求 = 副本.顶层?._派生?.移动请求;
   const 果=await 路径移动副本(副本, 目标, 变量);
   if (果?.取消 || 果?.待重试 || (目标 && !目标.仍有效()) || JSON.stringify(数据)!==原串) return 果 || {取消:true};
+  const 新行程 = 副本.顶层?.地图系统?.移动状态;
+  const 本轮步行 = 新行程 && 新行程 !== 原行程 && 请求?.请求ID
+    && 副本.顶层._派生.移动最近消费ID === 请求.请求ID && Number(请求.等效步行分钟) > 0
+    && Number.isFinite(Number(请求.等效步行分钟));
+  if (本轮步行) {
+    const 地图 = 副本.顶层.地图系统, 后续 = 请求.规划节点链?.length ? 地图.剩余规划 : null;
+    地图.剩余规划 = null;
+    结算剧情移动(副本, 请求, 数据);
+    地图.剩余规划 = 后续;
+  }
   就地同步(数据, 副本);
   return 果;
 }
@@ -19701,6 +21495,7 @@ async function 路径移动副本(数据, 目标, 变量) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 派 = 顶层._派生 || (顶层._派生 = {});
   const 请求 = 派.移动请求;
+  if (coldStoryMovementReport(请求)) return;
   // 每轮权威失效检查（位置漂移/路段消失）——先于早退与请求处理，禁止从旧起点自动续程
   if (顶层.地图系统) 规划失效检查(顶层, 顶层.地图系统);
   if (!请求 || (!请求.路线ID && !请求.终点节点ID)) return; // 预定义路线/路段（路线ID）或 自由移动（终点节点ID）
@@ -19742,7 +21537,7 @@ async function 路径移动副本(数据, 目标, 变量) {
   if (规划链.length) {
     if (请求.路线ID) { 写结果(false, null, null, 0, '路线ID 与 规划节点链 互斥，请二选一'); 派.移动请求 = null; return; }
     if (规划链[0] !== 当前节点ID) { 写结果(false, null, null, 0, '规划起点 ' + 规划链[0] + ' 与当前节点不符'); 派.移动请求 = null; return; }
-    const 校 = 规划链校验(规划链);
+    const 校 = 规划链校验(规划链, 顶层);
     if (校.错误) { 写结果(false, null, null, 0, 校.错误); 派.移动请求 = null; return; }
     const 链终点 = 规划链[规划链.length - 1];
     if (请求.终点节点ID && 请求.终点节点ID !== 链终点) { 写结果(false, null, null, 0, '规划终点与请求终点不符'); 派.移动请求 = null; return; }
@@ -19766,32 +21561,19 @@ async function 路径移动副本(数据, 目标, 变量) {
       return;
     }
     if (危起 === 0 && 是确认) {
-      // 玩家已确认：只走这一段（复用危险区相邻路段的跳跃链路与打断规则），随后按剩余链续接安全前缀
-      const 待 = 校.段[0];
-      const 跳跃0 = 顶层.跳跃时间;
-      if (跳跃0 && 跳跃0.跳跃状态 !== '未跳跃') { 写结果(false, null, null, 0, '已有跳跃进行中，无法移动'); 派.移动请求 = null; return; }
-      const 路段分钟 = 待.时间 * 系数;
-      const 目标时间0 = addMin(现在ms(顶层), 路段分钟);
-      if (跳跃0) {
-        跳跃0.跳跃状态 = '请求中'; 跳跃0.目标时间 = 目标时间0; 跳跃0.跳跃前时间 = 顶层.时间 || ''; 跳跃0.跳跃分钟数 = 路段分钟;
-        跳跃0.跳跃前位置快照 = { 地点: 顶层.地点 || '', 天气: 顶层.天气 || '', 气温: Number(顶层.气温) || 0, 附加环境: [].concat(顶层.附加环境 || []), 环境感染度: 顶层.环境感染度 || '清朗' };
+      if (规划链.length > 2 && Number(请求.等效步行分钟) > 0 && Number.isFinite(Number(请求.等效步行分钟))
+        && (!顶层.跳跃时间?.跳跃状态 || 顶层.跳跃时间.跳跃状态 === '未跳跃')) {
+        const 已确认 = [{ ...校.段[0], 危险: false }, ...校.段.slice(1)];
+        落规划链(顶层, 地图系统, 规划链, 已确认, 行军模式, 链终点, 系数);
+        派.移动请求 = null; 派.跳跃打断原因 = null;
+        return;
       }
+      const 待 = 校.段[0], 本段分钟 = 待.时间 * 系数;
+      地图系统.移动状态 = { 路线ID: 待.路段ID, 路线名: (路网节点(待.起)?.名称 || 待.起) + ' → ' + (路网节点(待.止)?.名称 || 待.止),
+        目标节点ID: 待.止, 目标节点名: 路网节点(待.止)?.名称 || 待.止, 途经节点链: [待.起, 待.止],
+        各段时间: [本段分钟], 总时间: 本段分钟, 剩余分钟: 本段分钟, 开始时间: 顶层.时间, 行军模式, $确认后接续: false };
+      地图系统.剩余规划 = 规划链.length > 2 ? { ...余规划, 节点链: 规划链.slice(1), 待确认段: null } : null;
       派.移动请求 = null;
-      派.跳跃打断原因 = null;
-      const 跳果 = await 跳跃结算(数据, 目标, 变量);
-      if (跳果?.取消 || 跳果?.待重试 || (目标 && !目标.仍有效())) return 跳果 || {取消:true};
-      if (派.跳跃打断原因) { 写结果(false, null, null, 0, '移动被打断：' + 派.跳跃打断原因); return; } // 剩余规划保持不动，可重试
-      地图系统.当前节点ID = 待.止;
-      顶层.地点 = (路网节点(待.止) || {}).名称 || 待.止;
-      const 余链 = 规划链.slice(1);
-      地图系统.剩余规划 = null;
-      if (余链.length < 2) { 写结果(true, 待.止, (路网节点(待.止) || {}).名称 || 待.止, 路段分钟, null); return; } // 完成最终段 → 最终到达
-      const 校2 = 规划链校验(余链);
-      const 已过段 = { 起点: 待.起, 终点: 待.止, 路段ID: 待.路段ID };
-      if (校2.错误) { 写结果(false, 待.止, (路网节点(待.止) || {}).名称 || 待.止, 路段分钟, '已通过危险路段，但后续规划无法续接：' + 校2.错误, 已过段); return; }
-      落规划链(顶层, 地图系统, 余链, 校2.段, 行军模式, 余链[余链.length - 1], 系数);
-      // 中途通过非最终段：写正向回执（实际路段+耗时），与「最终抵达」「停靠」区分；旧回执由收尾修剪按单轮保留，不重播
-      写结果(true, 待.止, (路网节点(待.止) || {}).名称 || 待.止, 路段分钟, null, 已过段);
       return;
     }
     // 全程安全 或 前方有危险段：安全前缀建立行程，到危险段起点停下（危险段逐段确认）
@@ -19844,66 +21626,20 @@ async function 路径移动副本(数据, 目标, 变量) {
     return;
   }
 
-  // —— 危险区相邻路段：直接按路段时间推进（复用跳跃结算，可被打断）——
   if (路段) {
     const 另一端 = 路段.起点 === 当前节点ID ? 路段.终点 : 路段.终点 === 当前节点ID ? 路段.起点 : null;
     if (!另一端) { 写结果(false, null, null, 0, '路段与当前节点不邻接'); 派.移动请求 = null; return; }
-    // 构造一次跳跃请求 → 复用跳跃结算链路（含可安全跳跃至/打断/能量水分校验）；高负重路段耗时 ×1.5
-    const 路段分钟 = (Number(路段.时间) || 0) * (高负重(数据) ? 1.5 : 1);
-    const 跳跃 = 顶层.跳跃时间;
-    if (跳跃 && 跳跃.跳跃状态 !== '未跳跃') { 写结果(false, null, null, 0, '已有跳跃进行中，无法移动'); 派.移动请求 = null; return; }
-    const 目标时间 = addMin(现在ms(顶层), 路段分钟);
-    if (跳跃) {
-      跳跃.跳跃状态 = '请求中';
-      跳跃.目标时间 = 目标时间;
-      跳跃.跳跃前时间 = 顶层.时间 || '';
-      跳跃.跳跃分钟数 = 路段分钟;
-      跳跃.跳跃前位置快照 = {
-        地点: 顶层.地点 || '', 天气: 顶层.天气 || '', 气温: Number(顶层.气温) || 0,
-        附加环境: [...(顶层.附加环境 || [])], 环境感染度: 顶层.环境感染度 || '清朗',
-      };
-    }
+    const 分钟 = Number(路段.时间) * (高负重(数据) ? 1.5 : 1);
+    地图系统.移动状态 = { 路线ID: 路段.路段ID, 路线名: (路网节点(当前节点ID)?.名称 || 当前节点ID) + ' → ' + (路网节点(另一端)?.名称 || 另一端),
+      目标节点ID: 另一端, 目标节点名: 路网节点(另一端)?.名称 || 另一端, 途经节点链: [当前节点ID, 另一端],
+      各段时间: [分钟], 总时间: 分钟, 剩余分钟: 分钟, 开始时间: 顶层.时间, 行军模式: 请求.行军模式 || '常行军', $确认后接续: false };
     派.移动请求 = null;
-    派.跳跃打断原因 = null; // 清除残留镜像，仅以本次结算结果为准
-    const 跳果 = await 跳跃结算(数据, 目标, 变量);
-    if (跳果?.取消 || 跳果?.待重试 || (目标 && !目标.仍有效())) return 跳果 || {取消:true};
-    const 完成 = !(派.跳跃打断原因);
-    if (完成) {
-      地图系统.当前节点ID = 另一端;
-      顶层.地点 = 路网节点(另一端)?.名称 || 另一端; // 地点同步为节点名（AI 可在叙事中细化描述）
-      写结果(true, 另一端, 路网节点(另一端)?.名称 || 另一端, 路段分钟, null);
-    } else {
-      写结果(false, null, null, 0, `移动被打断：${派.跳跃打断原因}`);
-    }
   }
 }
 
 // 路径推进结算（VARIABLE_UPDATE_ENDED 中、跳跃结算之后执行）：
 // 移动状态存在时按时长扣减剩余：常行军按白天时长（晚上 18:00-次日06:00 原地休息不扣减）
 // 急行军按全天 24h 持续推进（不睡觉），归零 → 结算到达（更新当前节点ID/顶层.地点/清移动状态/写移动结果）
-function 路径推进结算(数据) {
-  const 顶层 = 数据.顶层 || (数据.顶层 = {});
-  const 派 = 顶层._派生 || (顶层._派生 = {});
-  const 地图系统 = 顶层.地图系统;
-  const 移动 = 地图系统?.移动状态;
-  if (!移动 || !移动.开始时间 || !顶层.时间) return;
-  const 已走 = 移动.行军模式 === '急行军'
-    ? Math.max(0, minutesBetween(顶层.时间, 移动.开始时间))
-    : 白天分钟数(移动.开始时间, 顶层.时间);
-  // 高负重已在创建移动状态时一次性折算总时间/各段时间：此处直接扣减（剩余分钟=实际剩余分钟）
-  const 余规 = 地图系统.剩余规划;
-  const 剩余 = Math.max(0, (Number(移动.总时间) || 0) - 已走);
-  移动.剩余分钟 = 剩余;
-  if (剩余 > 0) return;
-  // 到达结算
-  地图系统.当前节点ID = 移动.目标节点ID;
-  顶层.地点 = 移动.目标节点名 || 移动.目标节点ID;
-  const 停靠待确认 = !!(余规 && !余规.失效原因 && 余规.待确认段 && 余规.待确认段.起点 === 移动.目标节点ID);
-  记无日志结果(顶层, '移动结果', { 成功: true, 到达节点ID: 移动.目标节点ID, 到达节点名: 移动.目标节点名, 实际耗时: Number(移动.总时间) || 0, 失败原因: null, 未达终点: 停靠待确认, 规划失效: (余规 && 余规.失效原因) || null });
-  本轮腿到达 = true;
-  地图系统.移动状态 = null;
-}
-
 // --- 成就激活判据（与「成就系统」模块同口径：激活时间只写月日，锚定时间线起点年、到点长期生效、跨年不重新锁上；
 //     排序按 月*100+日）---
 // 该模块缺席（桥未就位/未加载）时由本文件兜底，优先用模块经桥暴露的判据，退而用同口径本地实现。
@@ -19924,6 +21660,7 @@ function 月日序(条) {
 // 派生计算（全部写入 顶层._派生，AI 不维护；含前端可读镜像）
 // ============================================================
 function 派生(数据) {
+  清不满足的制作标记(数据);
   结算效果状态(数据, 0); // 只裁剪结束条件，不重复扣时间
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 主角 = 数据.主角 || (数据.主角 = {});
@@ -19956,8 +21693,6 @@ function 派生(数据) {
       顶层.气温 = 新;
     }
   }
-  // 环境感染度：唯一来源＝当前节点的区域（9/8 前恒清朗的门控在 同步环境感染度 内）。
-  // 位置＝派生 内：移动/跳跃结算之后（同轮到达即生效）、状态栏与 AI 快照读取之前；无节点/无区域保持既有值。
   同步环境感染度(顶层);
   // 跳跃前位置快照的环境感染度：该值不再由 AI 维护，此处补全缺失/非法项（快照用于打断回退）
   const 跳跃块 = 顶层.跳跃时间;
@@ -19977,12 +21712,14 @@ function 派生(数据) {
   派.水分上限 = Math.round(应用加成(3000, 加成聚合(成就库, '主角.水分上限')));
   派.精神上限 = Math.round(应用加成(100, 加成聚合(成就库, '主角.精神上限'))); // 成就 精神上限：末世情书 +10（schema 已声明）
   派.负重上限 = Math.round(应用加成(20, 加成聚合(成就库, '主角.负重上限')));
+  背包零数量清理(主角);
   派.负重 = 算负重(主角.背包, 派.火堆燃料, 主角.装备);
   ['重要角色', '路人角色'].forEach(类 => Object.values(数据.角色?.[类] || {}).forEach(角色 => {
     if (!角色 || typeof 角色 !== 'object') return;
     const 角色派 = 角色._派生 || (角色._派生 = {});
     const 上限 = Number(角色派.负重上限);
     if (!Number.isFinite(上限) || 上限 <= 0) 角色派.负重上限 = 20;
+    背包零数量清理({ 背包: 角色.角色背包 });
     角色派.负重 = 算负重(角色.角色背包, null, 角色.角色装备);
   }));
   const 超重 = Math.max(0, 派.负重 - 派.负重上限);
@@ -20023,8 +21760,6 @@ function 派生(数据) {
   /* 架势恢复口径（结算内实现）：恢复=休息 +2/轮，战斗内外一致；
  时间统一按实际行动时长推进；战斗中另有 运动 −1/次行动 与 受击冲击折算（有加有减）
  非战斗只有自动恢复、不再衰减（无运动扣、无冲击扣，且脱战不把残值与冲击带入下一场）。 */
-  // 拉开距离上限：一次行动最多拉开 20 米 + 成就加成（盲目追击：20→30 米）
-  派.拉开距离上限 = Math.round(应用加成(20, 加成聚合(成就库, '主角.拉开距离上限')));
   // 可安全推进时间：未进行跳跃时也随派生刷新一次（状态栏/主叙事随时可读可安全窗口；跳跃请求中由 跳跃结算 维护，跳跃结束/打断后由 重置跳跃 清空）
   try {
     // 未跳跃时每轮随派生刷新可安全推进窗口（请求中由 跳跃结算 维护，跳跃结束由 重置跳跃 清空）
@@ -20055,10 +21790,10 @@ function 派生(数据) {
 
   // 暴露等级＝已佩戴口罩的防护等级（无口罩=高暴露）+ 成就「亡命之徒无路可退」豁免叠加（唯一豁免来源，见 算暴露等级最终）；
   // 环境不改变等级，随剧情推进的只有 顶层.环境感染度。
-  // 仅天灾恒安全值（无暴露、累计清零、超时 false）；浩劫/厄难（含 9/8 前）照常派生；暴露超时另按感染度门槛。
+  // 仅天灾恒安全值（无暴露、累计清零、超时 false）；浩劫/厄难照常派生；暴露超时另按感染度门槛。
   if (暴露结算(顶层)) {
     派.暴露等级 = 算暴露等级最终(顶层, 主角.装备);
-    // 暴露超时=感染申报信号：与 暴露结算 同口径（9/8 前/天灾 不置 true）
+    // 暴露超时=感染申报信号：与 暴露结算 同口径（污染开始前/天灾 不置 true）
     派.暴露超时 = 感染度门槛(顶层) && (主角.暴露度?.累计暴露时长 || 0) >= 60;
     if (主角.暴露度) 主角.暴露度.等级 = 派.暴露等级; // 同步存储字段供状态栏读取
   } else {
@@ -20067,23 +21802,39 @@ function 派生(数据) {
     if (主角.暴露度) { 主角.暴露度.等级 = '无暴露'; 主角.暴露度.累计暴露时长 = 0; }
   }
 
-  // 健康缺失原因（由状态各部位减益摘要自动生成；不含治愈中条目）
   const 原因 = [];
-  Object.entries(主角.状态 || {}).forEach(([部位, 列表]) => {
-    asArr(列表).forEach(s => {
-      if (!s || s.includes('（治愈中）')) return;
-      原因.push(部位 === '全身' ? s : `${部位}:${s}`);
-    });
-  });
-  if ((主角.能量 ?? 0) <= 0 && !原因.includes('饥饿')) 原因.push('饥饿');
-  if ((主角.水分 ?? 0) <= 0 && !原因.includes('缺水')) 原因.push('缺水');
+  for (const [键, 名] of [['能量', '饥饿'], ['水分', '缺水'], ['精神', '精神耗尽']]) {
+    if (主角[键] === 0) 原因.push(名);
+  }
+  if (派.温差 >= -3 && 派.温差 <= 0) 原因.push('寒冷');
   派.健康缺失原因 = 原因;
+
+  // 有明确原因的结算已经记史。这里补开局起点，以及本轮其余途径造成的实际变化。
+  if (顶层.开局配置?.是否已开始 && 顶层.时间) {
+    const 记录现值 = (人, 同伴) => {
+      const 宿主 = 同伴 ? 人 : null, 窗口 = 同伴 ? 20 : 40;
+      const 写 = (键, 值, 原因) => {
+        if (typeof 值 === 'number' && Number.isFinite(值)) 记史(顶层, 键, 原因, 值, 窗口, 宿主);
+      };
+      for (const 键 of ['健康', '能量', '水分', '精神']) 写(键, 人[同伴 ? '角色' + 键 : 键], '结算时的' + 键);
+      const 档 = ['体能充沛', '轻度疲劳', '中度疲劳', '严重疲劳', '力竭'].indexOf(人[同伴 ? '角色体力' : '体力']);
+      if (档 >= 0) 写('体力', 档, '体力状态');
+      if (!同伴) {
+        写('健康恢复上限', 健康恢复上限(人), '恢复上限');
+        写('电量', 人.电量, '结算时的电量');
+      }
+      if (人.生理周期 && (同伴 || 人.性别 === '女')) 写('周期', 人.生理周期.周期第几天, '生理周期');
+    };
+    记录现值(主角, false);
+    for (const 人 of Object.values(数据.角色?.重要角色 || {})) if (人) 记录现值(人, true);
+  }
 
   // 情境标志派生（战斗中 AI 可显式覆盖为 true；其余以行动标签为据）
   const 标签 = 顶层.行动标签 || [];
   派.战斗中 = hasTag(标签, '战斗') || 顶层.情境标志?.战斗中 === true;
-  派.潜行中 = hasTag(标签, '潜行');
-  派.可安全长休 = (顶层.情境标志?.处于庇护所 || false) && (hasTag(标签, '休息') || hasTag(标签, '睡眠'));
+  const 潜行态 = String(顶层.潜行与索敌状态?.当前潜行状态 ?? '').trim();
+  派.潜行中 = 潜行态 ? (潜行态 === '正常潜行' || 潜行态 === '高度隐蔽') : hasTag(标签, '潜行');
+  派.可安全长休 = 可安全驻留(顶层) && (hasTag(标签, '休息') || hasTag(标签, '睡眠'));
   if (顶层.情境标志) {
     顶层.情境标志.战斗中 = 派.战斗中;
     顶层.情境标志.潜行中 = 派.潜行中;
@@ -20132,52 +21883,15 @@ function 派生(数据) {
   派.技能冷却已过 = 冷却已过;
 
   // —— 灾殃技能范围派生（内置表 + 天气动态修正；仅供解析助手/AI 参考——范围数值/距内判定不进入状态栏与叙事正文，防剧透）——
-  const 灾殃范围 = {};
-  Object.entries(数据.敌人?.感染者敌人 || {}).forEach(([id, e]) => {
-    const 名 = String(e?.敌人名称 || '');
-    if (String(e?.敌人类型 || '') !== '灾殃' || !名) return; // 仅灾殃（秽行/凶搏/尸山血海无技能表）
-    const 键 = Object.keys(灾殃技能表).find(k => 名.includes(k)); // 名称含灾殃名匹配（如「贯魁·某某」）
-    if (!键) return;
-    const 表 = 灾殃技能表[键];
-    const 中心可定位 = 可定位(e.敌人距离, e.敌人方向);
-    const A = 中心可定位 ? 由方位距离取坐标(e.敌人距离, e.敌人方向) : { x: 0, y: 0 }; // 灾殃自身在主角坐标系内的水平投影点（位置未确定 → 不出殃及名单）
-    const 名册 = 生物名册(数据);                        // 主角 + 人类敌人 + 感染者敌人（含其他灾殃）
-    const 距原 = Number(e?.敌人距离);
-    const 距 = Number.isFinite(距原) ? Math.max(0, 距原) : 0; // 距离缺失/异常（如"30米"）→ 0（不判定距内，不产生 NaN 破坏 schema）
-    const 技能 = {};
-    Object.entries(表).forEach(([技能名, 参]) => {
-      const 有效 = 灾殃技能有效数值(顶层, 技能名, 参); // 与波及结算共用同一套天气修正
-      const 雨雪 = 有效.雨雪;
-      let 数值 = 有效.数值;
-      const 出 = { 类型: 参.类型, 数值: Array.isArray(数值) ? [...数值] : 数值 };
-      if (参.持续秒 != null) 出.持续秒 = 参.持续秒;
-      if (参.冷却秒 != null) 出.冷却秒 = 参.冷却秒;
-      出.说明 = 参.说明;
-      if (参.蓄力秒 != null) 出.说明 += '；' + 灾殃蓄力说明(e, 技能名, 参, new Date(顶层.时间).getTime());
-      if (参.冷却秒 != null) 出.说明 += '；再次发动间隔6分钟；' + ((Number(e.技能冷却?.[技能名]) || 0) > 0 ? '冷却未结束，不能再次使用' : '冷却已结束，仍须满足准备、体能、伤势与其他使用条件，尚未发动');
-      if (技能名 === '电解水雾' && 雨雪) { 出.数值 = null; 出.距内 = false; 出.说明 += '；雨雪天气停止喷雾，本技能失效'; } // 霆将 939100：雨雪时离开水域主动游猎、无雾（防 AI 误判仍有 20 米浓雾）
-      // 波及名单（范围内所有生物；与主角距离无关——中心=灾殃自身，瞄准对象=主角）
-      出.波及 = 中心可定位 ? 算波及(名册, A, 参, 出, id) : [];
-      出.波及数 = 出.波及.length;
-      if (Number.isFinite(距) && 距 > 0) {
-        if (参.类型 === '半径' || 参.类型 === '射程') {
-          if (Number.isFinite(Number(出.数值))) 出.距内 = 距 <= Number(出.数值); // 用修正后的 出.数值（电解水雾雨雪=null → 恒 false）
-        } else if (参.类型 === '半径分档') {
-          const 档 = [...数值].sort((a, b) => a - b);
-          let 层 = -1;
-          for (let i = 0; i < 档.length; i++) { if (距 <= 档[i]) { 层 = i; break; } }
-          出.距内档 = 层; // 0=最近档（致死）…；-1=超出全部档
-        }
-        // 投掷（生化攻城=目标为庇护所而非主角）/近战/计时 型不计 距内
-      }
-      技能[技能名] = 出;
-    });
-    灾殃范围[id] = { 名称: 名, 距离: 距, 波及口径: '范围候选，非必定命中：本发是否命中由当轮叙事与解析助手判定（闪避/掩体/格挡/免疫/打断），判定填 技能阻拦记录', 技能 };
-  });
-  派.灾殃技能范围 = 灾殃范围;
+  派.灾殃技能范围 = 算灾殃技能范围(数据);
 
   // 环境因素中的环境音取最大级别
   派.环境音基准 = 结构化环境音基准(顶层.附加环境);
+  if (顶层.潜行与索敌状态) {
+    const 听觉 = 顶层.潜行与索敌状态.听觉状态 ||= {};
+    听觉.当前响度 = 派.响度;
+    听觉.环境音 = 顶层.环境音 || 派.环境音基准 || "无声";
+  }
 
   // 成就派生（拆分后由独立「成就系统模块」单点维护：聚合/已解锁/未解锁/状态栏；
   // 全局缺失时兜底旧 stat_data 逻辑——仅用于测试/降级）
@@ -20216,71 +21930,15 @@ function 派生(数据) {
   派.下一时段边界 = 顶层.地图系统?.移动状态?.行军模式 === '急行军'
     ? 算6小时边界(顶层.时间)
     : 算下一时段边界(顶层.时间);
-  // 移动状态（运行态存 地图系统.移动状态）：剩余分钟实时派生——常行军按白天时长（晚上休息不扣），急行军按全天 24h（时间回退安全）；高负重已在创建时折算进总时间，直接扣减
   const 移动 = 顶层.地图系统?.移动状态 || null;
   if (移动 && 移动.开始时间 && 顶层.时间) {
-    const 已走 = 移动.行军模式 === '急行军'
-      ? Math.max(0, minutesBetween(顶层.时间, 移动.开始时间))
-      : 白天分钟数(移动.开始时间, 顶层.时间);
-    移动.剩余分钟 = Math.max(0, (Number(移动.总时间) || 0) - 已走);
+    移动.剩余分钟 = Math.max(0, (Number(移动.总时间) || 0) - 读实际行军分钟(顶层, 移动));
   }
   派.移动状态 = 移动;
 
-  // 移动路线情报（移动中每轮实时派发）：当前正在推进的路段（两端节点/时间/风险）+ 沿途节点全量
-  // （名称/描述/dm描述/父级情报），供 AI 多轮叙事引用；未移动时为 null
-  if (移动) {
-    const 链 = [...(移动.途经节点链 || [])];
-    const 各段 = [...(移动.各段时间 || [])];
-    const 已走 = Math.max(0, (Number(移动.总时间) || 0) - (Number(移动.剩余分钟) || 0));
-    let 累计 = 0, 当前段 = null, 当前段下标 = -1;
-    for (let i = 0; i < 各段.length && i + 1 < 链.length; i++) {
-      累计 += Number(各段[i]) || 0;
-      if (已走 < 累计) {
-        当前段下标 = i;
-        const e = 查找路段(链[i], 链[i + 1]) || {};
-        当前段 = {
-          起点ID: 链[i], 起点名: 路网节点(链[i])?.名称 || 链[i],
-          终点ID: 链[i + 1], 终点名: 路网节点(链[i + 1])?.名称 || 链[i + 1],
-          时间: Number(各段[i]) || 0,
-          风险: e.风险 || '',
-        };
-        break;
-      }
-    }
-    派.移动路线情报 = {
-      路线名: 移动.路线名 || '', 行军模式: 移动.行军模式 || '常行军',
-      途经节点: 链.map(节点情报).filter(Boolean),
-      各段时间: 各段,
-      当前路段: 当前段, 当前路段下标: 当前段下标,
-      已走分钟: 已走, 剩余分钟: Number(移动.剩余分钟) || 0, 总时间: Number(移动.总时间) || 0,
-    };
-  } else {
-    派.移动路线情报 = null;
-  }
-
-  // 跳跃请求中：预计消耗派生（分钟 × 2 Cal / ml；多天含自动进食食物量与默认每日睡眠 10 小时）
-  const 跳跃 = 顶层.跳跃时间;
-  if (跳跃?.跳跃状态 === '请求中') {
-    const 分钟数 = Number(跳跃.跳跃分钟数) || 0;
-    const 多天 = 分钟数 >= 24 * 60;
-    派.预计消耗能量 = Math.round(分钟数 * 2);
-    派.预计消耗水分 = Math.round(分钟数 * 2);
-    派.预计消耗食物量 = 多天 ? Math.round(分钟数 * 2) : 0;
-    派.预计睡眠时间 = 多天 ? Math.floor(分钟数 / 1440) * 10 : 0;
-  }
+  delete 派.移动路线情报;
 
   清理已结餐次(顶层);
-  // 最近三天饮食滚动保留（仅保留今天及之前 2 天）
-  const 最近 = 主角.饮食?.最近三天饮食;
-  if (最近 && 顶层.时间) {
-    const 今天0 = new Date(顶层.时间);
-    const 今天串 = `${今天0.getFullYear()}-${String(今天0.getMonth() + 1).padStart(2, '0')}-${String(今天0.getDate()).padStart(2, '0')}`;
-    Object.keys(最近).forEach(日期 => {
-      const diff = (Date.parse(今天串) - Date.parse(日期)) / 86400000;
-      if (!Number.isFinite(diff) || diff > 2) delete 最近[日期];
-    });
-  }
-
   // ===== 绝望童话事件·决战重围（首次十小时；回归后保留首次包围死亡时刻）=====
   const 童话 = 顶层.童话事件;
   if (童话?.阶段 === '决战' && !童话.决战重围基准 && !童话.决战重围死亡锚 && Number.isFinite(时间基准ms(顶层.时间))) 童话.决战重围基准 = 顶层.时间;
@@ -20318,15 +21976,49 @@ function 写入前容器保证(顶层) {
 }
 
 // --- 临时状态自动同步（饥饿/缺水/寒冷/月经期/排卵期；AI 不手动维护这些派生条目）---
-function 同步状态(数据) {
+function 同步饥渴状态(全身, 能量, 水分) {
+  for (const [名称, 数值] of [['饥饿', 能量], ['缺水', 水分]]) {
+    const 下标 = 全身.indexOf(名称);
+    const 应有 = 数值 <= 0;
+    if (应有 && 下标 < 0) 全身.push(名称);
+    if (!应有 && 下标 >= 0) 全身.splice(下标, 1);
+  }
+}
+
+function 同步生命终态(数据, 旧数据 = null) {
+  记缓慢死亡(数据);
+  const 主角 = 数据.主角;
+  const 当前同行 = asArr(主角?.同行栏);
+  if (!主角 || !数据.顶层) return;
+  const 角色表 = 数据.角色?.重要角色 || {};
+  const 离队 = new Set();
+  for (const 名 of new Set([...当前同行, ...asArr(旧数据?.主角?.同行栏)])) {
+    const 角色 = 角色表[名];
+    if (!角色) continue;
+    if (角色.角色生命状态 === '存活' && Number.isFinite(角色.角色健康) && 角色.角色健康 <= 0) 角色.角色生命状态 = '死亡';
+    const 终态 = 角色.角色生命状态;
+    if (终态 !== '死亡' && 终态 !== '感染转化') continue;
+    离队.add(名);
+    const 旧终态 = 旧数据?.角色?.重要角色?.[名]?.角色生命状态;
+    if (旧终态 === 终态 && !当前同行.includes(名)) continue;
+    const 名称 = 剧情字段文本(名);
+    const 正文 = 终态 === '感染转化'
+      ? `《注意！！！${名称}已因灰缕症转化，已经离开同行队伍。正文必须承接转化后现场的变化；后续只能以转化后的状态出现，不能继续以原本的身份同行、交谈或参与照料。》`
+      : `《注意！！！${名称}已经死亡，已经离开同行队伍。正文必须承接现场能察觉的死亡结果和在场人物的反应。此后${名称}不能再同行、说话或行动；如正文已写过死亡经过，直接从当下接续。》`;
+    记剧情通知事件(数据.顶层, '同行终态', 正文, JSON.stringify(['同行终态', 名, 终态]));
+  }
+  if (离队.size) 主角.同行栏 = 当前同行.filter(名 => !离队.has(名));
+}
+
+function 同步状态(数据, 旧数据 = null) {
+  同步生命终态(数据, 旧数据);
   const 主角 = 数据.主角 || (数据.主角 = {});
   const 状态 = asObj(主角.状态); 主角.状态 = 状态;
   const 全身 = 状态.全身 || (状态.全身 = []);
   const 有 = s => 全身.includes(s);
   const 增 = s => { if (!有(s)) 全身.push(s); };
   const 删 = s => { const i = 全身.indexOf(s); if (i >= 0) 全身.splice(i, 1); };
-  if ((主角.能量 ?? 0) <= 0) 增('饥饿'); else 删('饥饿');
-  if ((主角.水分 ?? 0) <= 0) 增('缺水'); else 删('缺水');
+  同步饥渴状态(全身, 主角.能量 ?? 0, 主角.水分 ?? 0);
   const 温差v = 算温差(数据);
   if (温差v >= -3 && 温差v <= 0) 增('寒冷'); else 删('寒冷'); // 温差 0~-3 附加寒冷（温差=0 亦算）；温差 < -3 走冻伤疾病
   if (主角.性别 === '女' && 主角.生理周期) {
@@ -20337,6 +22029,19 @@ function 同步状态(数据) {
   // 体力↔枯竭联动：能量/水分/精神任一归零 → 体力置"力竭"（单向，恢复由叙事判定
   // 防"能量枯竭却体能充沛"的自相矛盾；力竭的机械后果=架势上限 0，与 主角.体力 既有口径一致）
   if (((主角.能量 ?? 0) <= 0 || (主角.水分 ?? 0) <= 0 || (主角.精神 ?? 0) <= 0)) 主角.体力 = '力竭';
+  const 同行 = new Set(asArr(主角.同行栏));
+  for (const [角色名, 角色] of Object.entries(数据.角色?.重要角色 || {})) {
+    if (!同行.has(角色名) || !角色 || (角色.角色生命状态 != null && 角色.角色生命状态 !== '存活')) continue;
+    const 能量 = 同伴数值(角色, '能量', false);
+    const 水分 = 同伴数值(角色, '水分', false);
+    const 精神 = 同伴数值(角色, '精神', false);
+    const 角色状态 = asObj(角色.角色状态);
+    const 角色全身 = asArr(角色状态.全身);
+    同步饥渴状态(角色全身, 能量, 水分);
+    角色状态.全身 = 角色全身;
+    角色.角色状态 = 角色状态;
+    if (能量 <= 0 || 水分 <= 0 || 精神 <= 0) 角色.角色体力 = '力竭';
+  }
 }
 
 // 供「小手机综合模块」（独立第六脚本）复用的全局接口（记史=数值历史；记日志=物品操作日志）
@@ -20808,14 +22513,15 @@ function 补投影开局态(数据, 旧数据) {
   // 环境感染度：缺/默认清朗 且（地点缺或与开局一致）才覆盖；
   // 旧值恢复必须同时满足"地点未变/地点缺失"——从暗雾区迁入清朗区后解析助手新写 清朗 不得被旧值回写成暗雾
   const 旧环 = 旧顶?.环境感染度;
+  const 已报场景污染 = 环境枚举.includes(顶.环境感染度) && 旧环 !== undefined && 顶.环境感染度 !== 旧环;
   const 方位 = 顶.地点, 旧方位 = 旧顶?.地点, 开方位 = 开顶?.地点;
   // 「未展开楼层」＝ 本楼尚未被冷代码处理过（基线覆盖产物 / 新楼首轮）；真实楼层带 _派生.楼层已展开=true。
   // 只有未展开楼层允许从 旧档/开局档 回填——真实楼层（含叙事有意清空：同伴离队、同伴背包交接、目击清空）绝不复活。
   const 未展开 = (数据?.顶层?._派生?.楼层已展开 === true) ? false : true;
-  // 环境类回填同样只限未展开楼层：9/8 起污染度不再被强制清朗，解析助手按区域/天气把环境改善到「清朗」是合法更新，
+  // 环境类回填同样只限未展开楼层：污染生效后污染度不再被强制清朗，解析助手按区域/天气把环境改善到「清朗」是合法更新，
   // 若只用「现值==默认清朗」当判据，会把真实改善静默回写成旧值（同一地点永远无法变清朗）。
-  if (未展开 && 顶.环境感染度 === '清朗' && 旧环 && 旧环 !== '清朗' && (!方位 || 方位 === 旧方位 || 方位 === 开方位)) 顶.环境感染度 = 旧环;
-  else if (未展开 && 开顶.环境感染度 && (!顶.环境感染度 || (顶.环境感染度 === '清朗' && (!顶.地点 || 顶.地点 === 开顶.地点)))) 顶.环境感染度 = 开顶.环境感染度;
+  if (!已报场景污染 && 未展开 && 顶.环境感染度 === '清朗' && 旧环 && 旧环 !== '清朗' && (!方位 || 方位 === 旧方位 || 方位 === 开方位)) 顶.环境感染度 = 旧环;
+  else if (!已报场景污染 && 未展开 && 开顶.环境感染度 && (!顶.环境感染度 || (顶.环境感染度 === '清朗' && (!顶.地点 || 顶.地点 === 开顶.地点)))) 顶.环境感染度 = 开顶.环境感染度;
   // 同行栏：未展开且当前空才覆盖
   if (未展开 && (!Array.isArray(主.同行栏) || 主.同行栏.length === 0) && Array.isArray(开主.同行栏) && 开主.同行栏.length > 0) 主.同行栏 = 克隆(开主.同行栏);
   // ---- 重要角色：静态字段级补齐（只补空/基线样，不覆盖动态值） ----
@@ -20904,14 +22610,14 @@ function 补投影开局态(数据, 旧数据) {
     抄(主, 源, 键);
   });
   // 顶层运行态
-  ['时间', '天气', '气温', '地点', '附加环境', '环境音', '关键标记', '行动标签', '关键决策', '情境标志', '潜行与索敌状态', '童话事件', '跳跃时间'].forEach(键 => {
+  ['时间', '天气', '气温', '地点', '附加环境', '环境音', '行动标签', '关键决策', '情境标志', '潜行与索敌状态', '童话事件', '跳跃时间'].forEach(键 => {
     const 源 = (旧顶 && !深空(旧顶[键])) ? 旧顶 : 开顶;
     抄(顶, 源, 键);
   });
   // _派生 持久/运行态
   const 派 = 顶._派生 || (顶._派生 = {});
   const 旧派 = 旧顶._派生 || {}, 开派 = 开顶._派生 || {};
-  ['数值历史', '物品操作日志', '日志游标', '日志序号', '主角目击记录', '火堆燃料', '篝火剩余分钟', '点火时间', '篝火地点', '回归记忆提示', '时间线状态', '回归标记楼层索引', '移动状态', '移动路线情报', '今日天气基准', '效果加成聚合', '遮蔽状态', '光源可用', '已知信息摘要', '移动结果', '饮食结果', '使用结果', '装备结果', '生火结果', '制作结果', '设备状态结果', '储藏点结果', '赠予结果', '丢弃结果', '拆分结果', '充电结果', '结果回执ID', '使用待办', '生火待办', '路线待办', '储藏点待办', '赠予待办', '制作待办'].forEach(键 => {
+  ['数值历史', '物品操作日志', '日志游标', '日志序号', '主角目击记录', '火堆燃料', '篝火剩余分钟', '点火时间', '篝火地点', '回归记忆提示', '时间线状态', '回归标记楼层索引', '移动状态', '今日天气基准', '效果加成聚合', '遮蔽状态', '光源可用', '已知信息摘要', '移动结果', '饮食结果', '使用结果', '装备结果', '生火结果', '制作结果', '设备状态结果', '储藏点结果', '赠予结果', '丢弃结果', '拆分结果', '充电结果', '结果回执ID', '使用待办', '生火待办', '路线待办', '储藏点待办', '赠予待办', '制作待办'].forEach(键 => {
     const 源 = (旧派 && !深空(旧派[键])) ? 旧派 : 开派;
     const 前值 = 派[键];
     抄(派, 源, 键);
@@ -21535,9 +23241,15 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
   冷记录开始(数据);
   当前变量 = variables; // 供"检查点生成"调用死亡回归存读档脚本的全局存储接口
   const 旧数据 = _.get(old_variables, 'stat_data');
+  本轮半成品完工.delete(数据);
   // 事件来源上下文：第二参数＝命令应用前的深克隆（平台读取的基线楼页内容）。这是「本序列由本次事件带来」的唯一可捕获证据，
   // 供 处理操作序列 定位基线楼并判重放（不再靠 顶层.时间@地点 两个标量相等放行）。
-  const 事件上下文 = { 有事件: true, 旧数据: (旧数据 && typeof 旧数据 === 'object') ? 旧数据 : null };
+  const 冷计划 = 冷记录请求?.binding;
+  const 餐派 = 数据.顶层?._派生;
+  签名食水扣量 = 本轮食水扣量(旧数据, 数据, [餐派?.饮食请求, ...asArr(餐派?.操作序列).filter(x => x?.操作类型 === '饮食请求').map(x => x.请求),
+    ...签名饮食列表(冷计划)]);
+  const 事件上下文 = { 有事件: true, 已扣食水: 签名食水扣量, 旧数据: (旧数据 && typeof 旧数据 === 'object') ? 旧数据 : null,
+    叙事制作输入: 冷计划?.events.filter(e => e.time === 冷计划.baseTime).map(e => e.entry) };
 
   // 0-负-0. 类型白名单清洗（事件桥绕过 schema 直写畸形原始类型时防御）
   // 必须先规整、再抓引用：规整会把畸形根换成新对象，若先抓引用，后续仍读坏值
@@ -21596,7 +23308,13 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
   // ★轮首快照：本楼此前是否已被冷代码处理过（补投影/主流程都会把 楼层已展开 置 true，之后无法区分）
   const 轮首未展开 = (数据?.顶层?._派生?.楼层已展开 === true) ? false : true;
   补投影开局态(数据, 旧数据);
+  for (const 记 of 事件上下文.已扣食水) {
+    const 包 = 记.人 === '主角' ? 数据.主角.背包 : 数据.角色?.重要角色?.[记.人]?.角色背包;
+    const 件 = asArr(包?.物品栏).find(x => 件身份(x) === 记.ID && 物品同定义S(x) === 记.定义);
+    if (件 && 件.物品数量 > 记.扣后) 记.余 = Math.max(0, 记.余 - (件.物品数量 - 记.扣后));
+  }
   if (数据.顶层?.开局配置?.是否已开始 !== true) return;
+  整理同行背包(数据);
   // 本楼层已被冷代码处理（真实/已展开）——基线样必须认可此标记，防止"主动清空"被旧楼复活
   数据.顶层._派生 = 数据.顶层._派生 || {};
   数据.顶层._派生.楼层已展开 = true;
@@ -21613,22 +23331,20 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
   顶层._派生.跳跃打断原因 = null;
   顶层._派生.跳跃寒冷提醒 = ''; // 空串而非 null：该字段在变量结构中声明为 string，写 null 会让本轮全部变量更新命令在变量结构校验中整批失效
 
-  // 0-负-1. 环境感染度同步（唯一来源＝当前节点的区域；9/8 前恒清朗的门控在本函数内）：
-  // 此处先同步一次＝暴露结算读到的是「本轮耗时所在区域的档位」（移动/跳跃结算在其后，到达新区域从下一轮起计入暴露）；
-  // 同轮末尾的 派生() 再同步一次＝移动刚到达即对状态栏与 AI 快照生效。
   同步环境感染度(顶层);
 
   // 0. 叙事回执消费（解析助手已描写的待办：移除；未描写/无法描写保留供提示与重试）
+  整理往轮通知(顶层);
   消费叙事回执(顶层);
   // 0-1. 窗口状态检查（优先级最高：任何判死/长休/跳跃/跨窗口结算前；窗口过期则关闭+队列重整）
   窗口状态检查(数据);
 
-  // 1. 感染初始化（是否感染 false→true 时初始化倒计时字段；必须先于批量结算，防止新触发即被 0 分钟倒计时误判）
-  // 人类部分受感染度门槛（9月8日前/天灾不初始化）；敌人/路人感染初始化不受门槛（A ）
-  感染初始化全(数据, 顶层, 感染度门槛(顶层));
+  // 1. 感染初始化（先于批量结算开启本次救治窗口）
+  // 人类部分受感染度门槛（污染开始前/天灾不初始化）；敌人/路人感染初始化不受门槛（A ）
+  感染初始化全(数据, 顶层, 旧数据);
 
   // 3. 疾病治愈初始化（进入治愈中时按公式写入治愈剩余时间；必须先于批量结算，防止新治愈即被 0 分钟误删）
-  疾病初始化全(数据, 顶层.成就系统?.成就库);
+  疾病初始化全(数据, 顶层.成就系统?.成就库, 旧数据);
 
   if (!冷取样驱动) {
   // 4. 路径移动结算（处理 _派生.移动请求：安全区写移动状态标记 / 危险区构造跳跃并结算；须先于普通跳跃结算，防止危险区构造的跳跃请求被覆盖）
@@ -21639,13 +23355,14 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
   const 跳果 = await 跳跃结算(数据, 续体目标, variables);
   if (!脚本在任() || 跳果?.取消 || 跳果?.待重试 || (续体目标 && !续体目标.仍有效())) return;
 
-  // 6. 路径推进结算（移动状态剩余归零 → 结算到达；须在跳跃结算之后按时间差扣减）
-  路径推进结算(数据);
+  // 6. 路径推进结算（移动状态剩余归零 → 结算到达；须在跳跃结算之后）
+  关闭签名行军本段(顶层);
 
   }
   if (冷取样驱动) await 冷取样驱动(数据, 事件上下文, variables, 续体目标);
   else {
-  // 7. 时间批量结算（按 顶层.时间 增量；行动标签含"睡眠"视为睡眠时段）
+  // 7. 普通时间批量结算
+  const 本轮睡眠 = 顶层._派生.本轮睡眠;
   const 时间 = 顶层.时间;
   if (时间) {
     const 上次 = 顶层._上次结算时间;
@@ -21659,6 +23376,7 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
       try { 副本 = 克隆(数据) || {}; } catch (e) { 记结算异常('副本克隆', 时间, e); throw e; }
       if (!副本.顶层 || typeof 副本.顶层 !== 'object') 副本.顶层 = {};
       副本.顶层._上次结算时间 = 时间;
+      if (副本.顶层._派生) delete 副本.顶层._派生.本轮睡眠;
       try { 灾殃技能波及结算(副本, 旧数据); } catch (e) { 记结算异常('首轮无起点·灾殃技能波及结算', 时间, e); throw e; }
       就地同步(数据, 副本);
     }
@@ -21669,17 +23387,26 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
       try { 副本 = 克隆(数据) || {}; } catch (e) { 记结算异常('副本克隆', 时间, e); throw e; }
       if (!副本.顶层 || typeof 副本.顶层 !== 'object') 副本.顶层 = {};
       副本.顶层._上次结算时间 = 时间;
+      if (副本.顶层._派生) delete 副本.顶层._派生.本轮睡眠;
       try {
         // 时序：灾殃技能波及必须在结算前施加——与解析助手本轮申报的冲击合并、并被同轮架势结算消费（放在结算后会被下一轮的解析助手覆盖抹掉）
-        灾殃技能波及结算(副本, 旧数据);
-              if (分钟 > 0) 结算(副本, 分钟, hasTag(副本.顶层.行动标签, '睡眠'), false, 事件上下文);
+        if (!冷跳跃段驱动) 灾殃技能波及结算(副本, 旧数据, 时间基准ms(首轮起点 || 上次));
+              if (分钟 > 0) 普通时间结算(副本, 首轮起点 || 上次, 分钟, 本轮睡眠, 事件上下文);
         else 处理即时请求(副本, 事件上下文); // 分钟=0：不结算时间，但瞬态请求仍立即处理（防单对象覆盖/滞留）
       } catch (e) { 记结算异常('时间批结算', 时间, e); throw e; }
       就地同步(数据, 副本);
+      if (本轮半成品完工.has(副本)) 本轮半成品完工.set(数据, 本轮半成品完工.get(副本));
     }
-  } else 处理即时请求(数据, 事件上下文);
+  } else {
+    delete 顶层._派生.本轮睡眠;
+    处理即时请求(数据, 事件上下文);
+  }
 
   }
+  delete 顶层._派生.同行睡眠分钟;
+  结算灾殃消灭(数据, 旧数据);
+  处理轮末制作(数据);
+
   // 8. 生理周期推进（主角女 + 重要角色女；日期变更 +1，满 28 归 1）
   推进生理周期(数据, 旧数据);
 
@@ -21691,12 +23418,16 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
   羁绊校验(数据, 旧数据);
 
   // 10. 派生计算 + 临时状态同步（可安全跳跃至/限制因素已在跳跃结算的"请求中"分支内维护）
-  try { 派生(数据); } catch (e) { console.warn('[冷代码] 派生异常：' + (e && e.message || e)); } // 派生异常不阻断后续（时间钳制/日志修剪/待办注入 照常）
+  try {
+    const 明示响度 = 冷计划?.events?.some(e => e.time <= (冷取样目标?.time || 顶层.时间) && e.entry.路径.join('.') === '主角.响度');
+    if (!明示响度 && 数据.主角.响度 === 旧数据?.主角?.响度) 数据.主角.响度 = '';
+    派生(数据);
+  } catch (e) { console.warn('[冷代码] 派生异常：' + (e && e.message || e)); } // 派生异常不阻断后续（时间钳制/日志修剪/待办注入 照常）
   // 兜底：派生未跑完/被跳过时，"可安全推进窗口"仍必须产出（状态栏推进行依赖该字段，缺失即显示"暂无"）
   try {
     if (顶层.跳跃时间?.跳跃状态 !== '请求中' && !顶层._派生?.可安全跳跃至) 可安全跳跃至计算(数据);
   } catch (e) { console.warn('[冷代码] 可安全跳跃至计算失败：' + (e && e.message || e)); }
-  同步状态(数据);
+  同步状态(数据, 旧数据);
   修剪已消费日志(顶层, 日志峰值上轮, 结果快照上轮);
   // 时间单调防御：结算结束时 顶层.时间 不得早于本轮开始时间（防任何来源的时间倒退污染时间线/数值历史/派生时段）
   try {
@@ -21939,20 +23670,42 @@ function 决战重围收网时刻(顶层) {
   return 死亡锚 ? 时间基准ms(死亡锚) : (童?.决战重围基准 ? 时间基准ms(童.决战重围基准) + 600 * 60000 : NaN);
 }
 
+function 决战重围收网分钟(数据, 起) {
+  try {
+    const 顶层 = 数据?.顶层;
+    if (!顶层 || 顶层.童话事件?.阶段 !== '决战' || 决战重围现线(顶层._派生) === null) return Infinity;
+    const 基准 = 决战重围周期基准(顶层);
+    if (!基准) return Infinity;
+    const 周期 = JSON.stringify([决战重围现线(顶层._派生), String(基准 || '')]);
+    if (顶层._派生?.$剧情通知?.决战重围?.周期 === 周期 && 顶层._派生.$剧情通知.决战重围.认领) return Infinity;
+    if (顶层._派生?.决战重围已消费 === true && 顶层._派生.决战重围已消费基准 === 基准 &&
+        (!顶层._派生?.$剧情通知?.决战重围?.周期 || 顶层._派生.$剧情通知.决战重围.周期 === 周期)) return Infinity;
+    const 收网 = 决战重围收网时刻(顶层);
+    if (!Number.isFinite(收网) || !Number.isFinite(起)) return Infinity;
+    const 分钟 = (收网 - 起) / 60000;
+    // 只在「收网时刻落在本次推进窗口内（严格为正）」时设限；已过收网时刻由待触发门负责
+    return 分钟 > 0 ? 分钟 : Infinity;
+  } catch (e) { return Infinity; }
+}
+
 function 决战重围到点(顶层) {
   return 顶层?.童话事件?.阶段 === '决战' && Number.isFinite(决战重围收网时刻(顶层)) && 时间基准ms(顶层.时间) >= 决战重围收网时刻(顶层);
 }
 
 function 决战重围周期基准(顶层) { return String(顶层?.童话事件?.决战重围死亡锚 || 顶层?.童话事件?.决战重围基准 || ''); }
 
+function 健康耗尽提示(主) {
+  return 主?.生命状态 === '感染转化' ? '《注意！！！灰缕症已耗尽{{user}}的健康。请在本轮正文中明确写出{{user}}死亡并转化为感染者的经过，写到转化完成为止。》' : '《注意！！！{{user}}的健康已耗尽。请结合当下的伤病和处境，在本轮正文中明确写出{{user}}死亡的经过。写到死亡发生为止，后续场景留到下一轮。》';
+}
 function 记缓慢死亡(数据) {
   const 顶 = 数据?.顶层, 主 = 数据?.主角;
-  if (!顶 || !主 || 主.生命状态 !== '存活' || !(Number(主.健康) <= 0)) return null;
+  if (!顶 || !主 || !Number.isFinite(主.健康) || 主.健康 > 0) return null;
+  if (主.生命状态 === '存活') 主.生命状态 = '死亡';
+  const 旧 = 顶._派生?.$剧情通知?.事件?.findLast(e => e?.类型 === '缓慢死亡' && e.线 === 剧情通知现线(顶._派生));
+  if (旧) return 旧.身份;
   const 身份 = 记剧情通知事件(顶, '缓慢死亡',
-    '《注意！！！持续的身体消耗已使{{user}}的生命走到尽头，请结合当前身体状态，在正文中描写这次死亡的经过。》',
+    健康耗尽提示(主),
     JSON.stringify(['缓慢死亡', String(顶.时间 || '')]));
-  if (!身份) throw new Error('缓慢死亡通知事件存储失败');
-  主.生命状态 = '死亡';
   return 身份;
 }
 
@@ -21965,26 +23718,81 @@ function 效果结束条件有效(条件) {
   if (!Object.prototype.hasOwnProperty.call(条件, '取值')) return false;
   return 条件.取值 === null || ['string', 'boolean'].includes(typeof 条件.取值) || (typeof 条件.取值 === 'number' && Number.isFinite(条件.取值));
 }
-
-function 效果结束条件满足(数据, 条件) {
-  if (!效果结束条件有效(条件)) return false;
-  let 值 = 数据, 存在 = true;
-  for (const 键 of 条件.变量路径) {
-    if (!值 || typeof 值 !== 'object' || !Object.prototype.hasOwnProperty.call(值, 键)) { 存在 = false; break; }
+function 读效果条件值(数据, 路径) {
+  let 值 = 数据;
+  for (const 键 of 路径) {
+    if (!值 || typeof 值 !== 'object' || !Object.prototype.hasOwnProperty.call(值, 键)) return undefined;
     值 = 值[键];
   }
-  if (条件.判定 === '不存在') return !存在 || 值 == null;
-  if (!存在) return false; // 缺路径不冒充不等于。
+  return 值;
+}
+function 效果结束条件满足(数据, 条件) {
+  if (!效果结束条件有效(条件)) return false;
+  const 值 = 读效果条件值(数据, 条件.变量路径);
+  if (条件.判定 === '不存在') return 值 == null;
+  if (值 === undefined) return false;
   return 条件.判定 === '等于' ? Object.is(值, 条件.取值) : !Object.is(值, 条件.取值);
 }
-
+function 效果条件可检验(数据, 条件) {
+  if (!效果结束条件有效(条件)) return false;
+  const 值 = 读效果条件值(数据, 条件.变量路径);
+  return 值 !== undefined && (条件.判定 === '不存在' || 值 === null || typeof 值 !== 'object');
+}
 function 效果有时长(e, 键 = '剩余分钟') {
   const v = e && e[键];
   return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) > 0;
 }
-
-function 效果期限有效(e) { return !!e && (效果有时长(e) || 效果结束条件有效(e.结束条件)); }
-
+function 效果禁止回血(e) {
+  const 目标 = String(e?.目标变量 ?? '').trim().split(/[./]/u).at(-1);
+  const 数值 = Number(e?.数值);
+  return /^(?:(?:主角|角色|敌人)?健康(?:值)?|生命值|回血)$/u.test(目标) && (e?.类型 === 'subtract' ? 数值 < 0 : 数值 > 0);
+}
+function 效果时长已尽(e) {
+  const v = e?.剩余分钟;
+  return v != null && v !== '' && Number.isFinite(Number(v)) && Number(v) <= 0;
+}
+function 效果期限有效(e) { return !!e && !效果禁止回血(e) && !效果时长已尽(e) && (效果有时长(e) || 效果结束条件有效(e.结束条件)); }
+function 状态效果身份(e) {
+  return JSON.stringify([e.来源, e.效果名称, e.目标变量, e.部位 ?? '全身']);
+}
+function 归一状态效果(数据, 列表, 旧列表, 疾病表, 旧疾病表, 疾病路径) {
+  const 已有 = new Map(asArr(旧列表).filter(效果期限有效).map(e => [状态效果身份(e), e]));
+  const 旧ID = new Map(asArr(旧列表).filter(e => e?.效果ID && 效果期限有效(e)).map(e => [e.效果ID, e]));
+  const 结果 = [], 已登记 = new Set(), 已登记ID = new Set();
+  for (const e of asArr(列表)) {
+    if (!e || 效果禁止回血(e)) continue;
+    const 源 = String(e.来源 ?? '');
+    const 属于疾病 = 源 && Object.hasOwn(疾病表 || {}, 源);
+    if (属于疾病) {
+      e.剩余分钟 = null;
+      e.结束条件 = { 变量路径: [...疾病路径, 源], 判定: '不存在' };
+    } else if (源 && Object.hasOwn(旧疾病表 || {}, 源)) continue;
+    const 身份 = 状态效果身份(e);
+    const 病源身份 = 属于疾病 ? JSON.stringify([源, e.目标变量, e.部位 ?? '全身']) : 身份;
+    if (已登记.has(病源身份) || (e.效果ID && 已登记ID.has(e.效果ID))) continue;
+    const 旧 = (e.效果ID && 旧ID.get(e.效果ID)) || 已有.get(身份);
+    if (!属于疾病 && 效果时长已尽(e)) continue;
+    if (!属于疾病 && 旧) {
+      if (旧.效果ID) e.效果ID = 旧.效果ID;
+      const 旧时长 = 效果有时长(旧) ? Number(旧.剩余分钟) : null;
+      if (旧时长 !== null) e.剩余分钟 = 效果有时长(e) ? Math.min(旧时长, Number(e.剩余分钟)) : 旧时长;
+      if (效果结束条件有效(旧.结束条件)) e.结束条件 = 旧.结束条件;
+    }
+    if (效果结束条件满足(数据, e.结束条件)) {
+      const [宿主, 类, 角色名] = 疾病路径;
+      if (旧 && (宿主 === '主角' || (类 === '重要角色' && asArr(数据.主角?.同行栏).includes(角色名)))) {
+        记状态效果结束(数据, e, 角色名);
+      }
+      continue;
+    }
+    if (!效果有时长(e) && !效果条件可检验(数据, e.结束条件)) continue;
+    if (e.效果ID && 已登记ID.has(e.效果ID)) continue;
+    已登记.add(病源身份);
+    if (e.效果ID) 已登记ID.add(e.效果ID);
+    结果.push(e);
+  }
+  return 结果;
+}
 function 读疾病危急度(d) {
   const v = d && d.危急度;
   if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
@@ -22012,23 +23820,63 @@ function 取战斗架势身份(数据) {
   const 源 = notificationSource, 顶层 = 数据?.顶层;
   if (!源 || !脚本在任() || 顶层?._派生?.时间线状态?.当前序号 !== 源.line) return null;
   const 消息 = capturedContext.chat?.[源.index], 身份 = 消息?.extra?.deathReturnPrompt;
-  if (!消息 || 消息.is_user === true || (消息.swipe_id ?? 0) !== 源.swipeId
+  if (!消息 || 消息.is_user === true || 消息.is_system === true || !架势行动原文(消息.mes).trim() || (消息.swipe_id ?? 0) !== 源.swipeId
       || 身份 && (身份.uid !== 源.uid || 身份.revision !== 源.revision)) return null;
   return { 聊天: 源.chatId, 线: 源.line, 楼: 源.index, 页: 源.swipeId, uid: 源.uid, revision: 源.revision, 正文: 架势行动原文(消息.mes) };
 }
 function 同战斗架势笔(旧, 身份) {
   return !!旧 && !!身份 && ['聊天','线','楼','页','uid','revision'].every(k => 旧[k] === 身份[k]) && 架势行动原文(旧.正文) === 身份.正文;
 }
-function 结算架势(数据, 分钟, 零时真实行动 = false) {
+const 敌人架势表名 = ['人类敌人', '感染者敌人'];
+function 存续敌人架势(敌) {
+  return 敌?.敌人类型 !== '尸山血海' && (敌?.敌人生命状态 == null || 敌.敌人生命状态 === '存活') ? 敌?.敌人架势 : null;
+}
+function 结算敌人破势(数据, 身份, 正架势) {
+  if (!身份?.聊天 || !Number.isSafeInteger(身份.线) || 身份.线 < 1 || !身份.正文.trim()) return;
+  const 顶 = 数据.顶层, 派 = 顶._派生, 旧账 = 派?.$敌人破势;
+  if (!旧账 && !正架势?.size) return;
+  const 本聊天旧账 = 旧账?.聊天 === 身份.聊天 ? 旧账 : null;
+  const 末楼 = 本聊天旧账?.线 === 身份.线 ? 本聊天旧账.末楼 : -1;
+  const 后续楼 = 身份.楼 > 末楼;
+  const 在场破势 = {};
+  for (const 表 of 敌人架势表名) for (const [编号, 敌] of Object.entries(数据.敌人?.[表] || {})) {
+    const 架势 = 存续敌人架势(敌);
+    if (!架势 || 架势.当前 !== 0 || !(架势.上限 > 0 && Number.isFinite(架势.上限))) continue;
+    const 键 = JSON.stringify([表, 编号]);
+    const 余轮 = 本聊天旧账?.敌人?.[键];
+    if (余轮 === 1 || 余轮 === 2) {
+      if (!后续楼) 在场破势[键] = 余轮;
+      else if (余轮 === 2) 在场破势[键] = 1;
+      else {
+        架势.当前 = Math.min(架势.上限, 架势.上限 * 0.2 + 5);
+        记敌史(顶, 敌, '破势恢复', 架势.当前, 0);
+      }
+    } else if (后续楼 && 正架势?.has(键)) 在场破势[键] = 2;
+  }
+  if (本聊天旧账 || Object.keys(在场破势).length) {
+    (顶._派生 ||= {}).$敌人破势 = { 聊天: 身份.聊天, 线: 身份.线, 末楼: 后续楼 ? 身份.楼 : 末楼, 敌人: 在场破势 };
+  } else if (旧账) delete 派.$敌人破势;
+}
+function 取敌人正架势(数据) {
+  const 正架势 = new Set();
+  for (const 表 of 敌人架势表名) for (const [编号, 敌] of Object.entries(数据.敌人?.[表] || {})) {
+    if (存续敌人架势(敌)?.当前 > 0) 正架势.add(JSON.stringify([表, 编号]));
+  }
+  return 正架势;
+}
+function 结算架势(数据, 分钟, 零时真实行动 = false, 本轮 = null) {
   const 顶层 = 数据.顶层, 主角 = 数据.主角;
   const 成就库 = 顶层.成就系统?.成就库, 战斗中 = 战斗中判定(顶层);
   const 身份 = 取战斗架势身份(数据), 仓 = 剧情通知仓(顶层), 旧票 = 仓.战斗冲击结算;
   const 同笔 = 同战斗架势笔(旧票, 身份);
-  const 行动已结 = 同笔 && 旧票.行动已结 !== false, 冲击已结 = 同笔 && 旧票.冲击已结 !== false;
+  const 同轮 = !!旧票 && !!身份 && ['聊天', '线', '楼', '页', 'uid'].every(k => 旧票[k] === 身份[k]);
+  const 行动已结 = 同轮 && 旧票.行动已结 !== false;
+  const 冲击已结 = !本轮?.本点新冲击 && 同笔 && 旧票.冲击已结 !== false;
   if (冲击已结) 清本轮冲击(数据);
   const 有冲击 = 存在真实冲击(数据);
+  const 允许恢复 = !有冲击 && !本轮?.有冲击 && !本轮?.有攻击;
   const 有行动标签 = asArr(顶层.行动标签).some(t => /^(探索|潜行|奔跑|战斗|休息|睡眠|制作|拉开距离\s*\d+\s*米)$/.test(String(t)));
-  const 有行动 = 战斗中 && !行动已结 && (分钟 > 0 || 零时真实行动 && 有行动标签)
+  const 有行动 = !行动已结 && (分钟 > 0 || 零时真实行动 && (有行动标签 || !战斗中))
     && (!notificationSource || !!身份);
   const 上限派生值 = Number(顶层._派生?.架势上限);
   const 力竭豁免 = (效果加成聚合(主角, '主角.力竭豁免').add || 0) > 0;
@@ -22043,31 +23891,31 @@ function 结算架势(数据, 分钟, 零时真实行动 = false) {
   else if (战斗中) {
     const 轮首为零 = 架 <= 0;
     const 消耗效果 = Math.max(-100, (效果加成聚合(主角, '主角.架势消耗速度').percent || 0));
-    if (有行动) 改架(架 - (1 + 消耗效果 / 100), '行动消耗');
+    const 主动休息 = hasTag(顶层.行动标签, '休息');
+    if (有行动 && !主动休息) 改架(架 - (1 + 消耗效果 / 100), '行动消耗');
     const 冲击扣 = Math.max(0, Number(主角.冲击) || 0) > 0 ? Math.ceil(Math.max(0, Number(主角.冲击) || 0) / 10) : 0;
     if (冲击扣) 改架(架 - 冲击扣, '受击');
-    const 失衡 = 有行动 && (轮首为零 || 架 <= 0);
-    休息中 = 有行动 && (hasTag(顶层.行动标签, '休息') || 失衡);
+    const 失衡 = 有行动 && !主动休息 && (轮首为零 || 架 <= 0);
+    休息中 = 有行动 && 允许恢复 && (主动休息 || 失衡);
     if (失衡) {
       const 通知 = 记剧情通知事件(顶层, '架势耗尽',
-        '《注意！！！{{user}}已耗尽架势，本轮尝试的战斗行动失败，只能停下休息，请描写失去平衡与休整的经过。》',
+        '《注意！！！{{user}}已经失去平衡，本轮尝试的战斗行动必定失败。正文必须写出动作受阻和停下休整的经过。本轮不能把刚才的攻击、防御或闪避写成成功，也不能补上一轮新的反击。》',
         JSON.stringify(['架势耗尽', String(顶层.时间 || '')]));
       if (!通知) throw new Error('架势耗尽通知事件存储失败');
     }
     if (休息中) 改架(架 + 恢复, 失衡 ? '失衡休息' : '休息恢复');
     主角.冲击 = 0;
-    if (有行动 && !休息中 && 分钟 > 0) {
+    if (有行动 && !主动休息 && !失衡) {
       const 拉开 = asArr(顶层.行动标签).find(t => /^拉开距离\s*\d+\s*米$/.test(String(t)));
       if (拉开) {
-        const 申报米 = Number(String(拉开).replace(/[^\d]/g, '')) || 0;
-        const 拉开上限 = Math.round(应用加成(20, 加成聚合(成就库, '主角.拉开距离上限')));
-        const 实拉开 = Math.min(申报米, 拉开上限);
-        if (实拉开 > 0) for (const k of ['人类敌人','感染者敌人']) for (const e of Object.values(数据.敌人?.[k] || {})) if (e && e.敌人距离 != null) e.敌人距离 = (Number(e.敌人距离) || 0) + 实拉开;
+        const 实拉开 = Number(String(拉开).replace(/[^\d]/g, ''));
+        if (Number.isFinite(实拉开) && 实拉开 > 0) for (const k of ['人类敌人','感染者敌人']) for (const e of Object.values(数据.敌人?.[k] || {})) if (e && e.敌人距离 != null) e.敌人距离 = (Number(e.敌人距离) || 0) + 实拉开;
       }
     }
   } else {
-    const 日常轮 = Math.max(0, Number(分钟) || 0), 冲击扣 = (Number(主角.冲击) || 0) > 0 ? Math.ceil((Number(主角.冲击) || 0) / 10) : 0;
-    改架(Math.round((架 + 日常轮 * 恢复 - 冲击扣) * 100) / 100, 冲击扣 ? '受击' : '战斗外恢复');
+    const 冲击扣 = Math.ceil(Math.max(0, Number(主角.冲击) || 0) / 10);
+    if (冲击扣) 改架(架 - 冲击扣, '受击');
+    else if (有行动 && 允许恢复) 改架(架 + 恢复, '战斗外恢复');
     主角.冲击 = 0;
   }
   主角.当前架势 = 架;
@@ -22080,16 +23928,18 @@ function 结算架势(数据, 分钟, 零时真实行动 = false) {
     const 名串 = '伙伴·' + 名 + (报.动作 ? '·' + 报.动作 : '');
     敌._敌人架势来源 = 敌._敌人架势来源 ? 敌._敌人架势来源 + '、' + 名串 : 名串;
   }
-  for (const k of ['人类敌人','感染者敌人']) for (const e of Object.values(数据.敌人?.[k] || {})) {
+  for (const k of ['人类敌人','感染者敌人']) for (const [id, e] of Object.entries(数据.敌人?.[k] || {})) {
     if (!e) continue;
     if (e.敌人架势 && e.敌人类型 !== '尸山血海') {
       let 当前 = Math.max(0, Number(e.敌人架势.当前) || 0);
       const 改敌 = (值, 因素) => { const 后 = Math.max(0, 值); if (后 !== 当前) 记敌史(顶层, e, 因素, 后, 当前); 当前 = 后; };
       if (战斗中 && e.敌人体力 === '力竭' && k === '感染者敌人') 改敌(0, '力竭静滞');
       else {
-        if (有行动) 改敌(当前 - 1, '行动消耗');
+        if (战斗中 && 有行动 && !hasTag(顶层.行动标签, '休息')) 改敌(当前 - 1, '行动消耗');
         const 冲 = Math.max(0, Number(e.敌人冲击) || 0);
-        if (冲) 改敌(当前 - Math.ceil(冲 / 10), '受击' + (e._敌人架势来源 ? '（' + e._敌人架势来源 + '）' : ''));
+        if (冲) {
+          改敌(当前 - Math.ceil(冲 / 10), '受击' + (e._敌人架势来源 ? '（' + e._敌人架势来源 + '）' : ''));
+        }
       }
       e.敌人架势.当前 = 当前;
     }
@@ -22123,7 +23973,7 @@ function 结算保存前冲击(context) {
   } else if (src.冲击已结 === true) 仓.战斗冲击结算 = { 聊天: src.聊天, 线, 楼: a.楼, 页: a.页, 正文: context.message_content };
   return 有冲击 || src.冲击已结 === true;
 }
-Object.assign(__exports,{ 读最近反馈诊断, 结算, 派生, 读最近结算异常, 消费叙事回执, 修剪已消费日志, 待办提示行, 结果提示行, 同步待办注入, 基线样, 算温差, 算剧情阶段, 加成聚合, 应用加成, 可安全跳跃至计算, 跳跃结算, 自动进食一日, 窗口状态检查, 队列重整, 算响度, 算保暖值, 算暴露等级, 算暴露等级最终, 处理生火请求, 处理装备请求, 处理饮食请求, 路径移动结算, 路径推进结算, 算当前时段, 算下一时段边界, 算6小时边界, 定位停靠节点, 节点情报, 相邻节点情报, 白天分钟数, 效果加成聚合, 结算效果状态, 处理设备请求, 处理使用请求, 处理洗澡请求, 合并使用待办, 消费使用待办, 处理制作请求, 结算制作, 结算设备, 算遮蔽状态, 照明设备开启, 制作环境满足, 制作工具满足, 处理制作标记请求, 推断制作工具, 背包插入, 可堆叠合并, 背包移除, 找物品, 背包栏, 记日志, 记史, 感染度门槛, 处理充电请求, 处理丢弃请求, 处理拆分请求, 处理储藏点请求, 处理赠予请求, 栏插入, 栏移除, 背包FIFO触及半成品, 生成自然疾病 });
+Object.assign(__exports,{ 读最近反馈诊断, 结算, 派生, 读最近结算异常, 消费叙事回执, 修剪已消费日志, 待办提示行, 结果提示行, 同步待办注入, 基线样, 算温差, 算剧情阶段, 加成聚合, 应用加成, 可安全跳跃至计算, 跳跃结算, 窗口状态检查, 队列重整, 算响度, 算保暖值, 算暴露等级, 算暴露等级最终, 处理生火请求, 处理装备请求, 处理饮食请求, 路径移动结算, 算当前时段, 算下一时段边界, 算6小时边界, 定位停靠节点, 节点情报, 相邻节点情报, 白天分钟数, 效果加成聚合, 结算效果状态, 处理设备请求, 处理使用请求, 处理洗澡请求, 合并使用待办, 消费使用待办, 处理制作请求, 结算制作, 结算设备, 算遮蔽状态, 照明设备开启, 制作条件状态, 制作工具满足, 处理制作标记请求, 背包插入, 可堆叠合并, 背包移除, 找物品, 背包栏, 记日志, 记史, 感染度门槛, 处理充电请求, 处理丢弃请求, 处理拆分请求, 处理储藏点请求, 处理赠予请求, 栏插入, 栏移除, 背包FIFO触及半成品, 生成自然疾病 });
 
   const actualProviders = (() => {
     const 取已解锁集快照 = () => frozenView;
@@ -22200,12 +24050,17 @@ Object.assign(__exports,{ 读最近反馈诊断, 结算, 派生, 读最近结算
   "模糊达成条件": "击杀一只“不可视之马”",
   "真实达成条件": "击杀一只“不可视之马”",
   "成就描述": "",
-  "附加奖励": "拉扯距离上限 20米→30米",
+  "附加奖励": "架势上限+2，负重上限+1kg",
   "激活时间": null,
   "加成效果": [
    {
-    "目标变量": "主角.拉开距离上限",
-    "数值": 10,
+    "目标变量": "主角.架势上限",
+    "数值": 2,
+    "类型": "add"
+   },
+   {
+    "目标变量": "主角.负重上限",
+    "数值": 1,
     "类型": "add"
    }
   ],
@@ -24902,10 +26757,79 @@ function 结算手机(数据, 分钟, 已供电分钟) {
   boot = false;
   const providerProof = structuredClone(SOURCE_VERSIONS.providers);
   providerProof.achievementViewDigest = digestText(JSON.stringify(frozenView));
+  function 记拍照快门(顶, 请求, 时间, 电量, 时点明确 = []) {
+    if (!请求 || typeof 请求 !== 'object' || Array.isArray(请求) || 请求.$快门) return;
+    const 设备 = 顶.小手机?.设备状态;
+    // 完成拍摄只证明快门当时的状态。明确早于快门的关机或交出仍按时间顺序处理。
+    const 快门可用 = 键 => !时点明确.some(项 => 项 === '顶层.小手机.设备状态' || 项 === '顶层.小手机.设备状态.' + 键)
+      || 设备?.[键] !== false;
+    const 环境 = Array.isArray(顶.附加环境) ? 顶.附加环境.map(x => x?.名称).filter(x => typeof x === 'string' && x.trim()) : [];
+    请求.$快门 = {
+      时间, 地点: String(请求.地点 || 顶.地点 || ''), 天气: String(顶.天气 || ''),
+      ...(Number.isFinite(顶.气温) ? { 气温: 顶.气温 } : {}), 环境,
+      是否持有手机: 快门可用('是否持有手机'),
+      是否开机: 电量 !== 0 && 快门可用('是否开机'),
+    };
+  }
+  function 签名剧情选路(data) {
+    const { chat, chatId, currentMessageIndex:index } = capturedContext;
+    const reply = chat[index], page = reply?.swipe_id ?? 0;
+    const record = reply?.swipe_info?.[page]?.extra?.nativeMapSelection ?? reply?.extra?.nativeMapSelection;
+    const 顶 = data.顶层, 派 = 顶._派生, map = 顶.地图系统;
+    const selection = record?.selection, route = record?.travel;
+    if (record?.version !== 1 || record.chatId !== chatId || record.page !== page || !route || !selection
+      || reply.is_user || reply.is_system || reply.is_hidden || data.主角?.生命状态 !== '存活'
+      || selection.startId !== map?.当前节点ID || selection.timelineId !== (移动线号(派) ?? 0)
+      || selection.cancelGeneration !== (移动代次(派) ?? 0)) return;
+    const text = String(reply.mes ?? '').replace(/<(UpdateVariable|think[\w~.-]*|draft|analysis|status_current_variable)(?=[\s>])[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'')
+      .replace(/<StatusPlaceHolder(?:Impl)?\s*\/>/gi,'').trim();
+    const user = chat.slice(0,index).findLast(row=>row&&!row.is_system&&!row.is_hidden&&typeof row.mes==='string'&&row.mes.trim());
+    const stamp = value => [value.length,目击短指纹(value)];
+    const userStamp = user?.is_user === true && [user.send_date??null,...stamp(user.mes.trim())];
+    const length = record.reply?.[0];
+    const numbers = new Set([...text.normalize('NFKC').matchAll(/行图\s*[:#]?\s*\(?\s*(\d+(?:\.\d+)?)/gu)].map(match=>Number(match[1])));
+    if (!userStamp || !_.isEqual(record.user,userStamp) || !Number.isSafeInteger(length) || length < 1 || length > text.length
+      || !_.isEqual(record.reply,stamp(text.slice(0,length))) || numbers.size !== 1 || !numbers.has(selection.number)
+      || route.自动?.id !== `native-map/destination/${index}/${page}/${selection.number}` || route.自动.targetId !== selection.route?.id) return;
+    const plan = { 途经节点链: route.移动?.途经节点链, 各段时间: route.移动?.各段时间, 节点链:route.余程?.节点链 };
+    const validChain = chain => Array.isArray(chain) && chain.length > 1 && chain.every((id,i)=>路网节点(id) && (!i || 查找路段(chain[i-1],id)));
+    if (plan.途经节点链 && (!validChain(plan.途经节点链) || plan.各段时间?.length !== plan.途经节点链.length - 1
+      || !plan.各段时间.every(n=>Number.isFinite(n)&&n>0)) || plan.节点链 && !validChain(plan.节点链)) return;
+    map.移动状态 = clone(route.移动);
+    map.剩余规划 = clone(route.余程);
+    派.$自动路线 = clone(route.自动);
+    派.$地图待处理 = null;
+    派.地图目标选择 = null;
+    派.$行军控制 = null;
+    派.移动许可 = null;
+    派.路线待办 = null;
+  }
+
+  const 同点取消行军 = (event, plan) => plan.events.some(e => e.time === event.time && coldCancellation(e));
   const 应用叙事输入 = (data, event, plan, isCurrent, 只停后续加速 = false) => {
     const path = event.entry.路径;
+    if (path.join('.') === '顶层._派生.移动请求' && coldStoryMovementReport(event.entry.值)) {
+      const 取消 = 同点取消行军(event, plan);
+      结算剧情移动(data, event.entry.值, plan.base, 取消);
+      return;
+    }
     if (path.length !== 3 || path[0] !== '顶层' || path[1] !== '地图系统' || path[2] !== '移动状态' || event.entry.值 !== null) {
-      _.set(data, path, clone(event.entry.值)); return;
+      let value = clone(event.entry.值);
+      // 签名输入逐条立即消费。同一时点的交接单槽与序列仍沿用单槽和序列冲突规则。
+      if (path.join('.') === '顶层._派生.操作序列' && Array.isArray(value)
+        && value.some(步 => 步?.操作类型 === '赠予请求')
+        && plan.events.some(项 => 项.time === event.time && 项.entry.路径.join('.') === '顶层._派生.赠予请求'
+          && 是普通对象(项.entry.值))) {
+        value = { 已拒绝: true, 原因: ['交接与同一时点的单笔交接请求重复'], 原始项数: value.length };
+      }
+      _.set(data, path, value);
+      if (path.join('.') === '顶层._派生.拍照请求' && value) {
+        const 时间 = event.entry.时刻 ?? plan.horizon ?? event.time;
+        const 明确 = plan.events.filter(e => e.entry.时刻 != null && e.time !== 时间 && e.time !== plan.horizon)
+          .map(e => e.entry.路径.join('.'));
+        记拍照快门(data.顶层, value, 时间, data.主角?.电量, 明确);
+      }
+      return;
     }
     if (disposed || typeof isCurrent !== 'function' || !isCurrent()) throw Error('MARCH_CANCEL_SOURCE_EXPIRED');
     const index = capturedContext.currentMessageIndex, message = capturedContext.chat?.[index], mark = message?.extra?.deathReturnPrompt;
@@ -24921,12 +26845,29 @@ function 结算手机(数据, 分钟, 已供电分钟) {
     if (!request.journey || request.line === null || request.generation === null) return;
     if (移动线号(data.顶层?._派生) !== request.line || 移动代次(data.顶层?._派生) !== request.generation
       || 行军取消身份(data.顶层) !== request.journey) return;
-    if (只停后续加速) {
-      if (data.顶层.跳跃时间) 重置跳跃(data.顶层.跳跃时间);
-      清跳跃终态(data.顶层._派生); return;
-    }
+    if (只停后续加速) return;
+    const 明确跳时 = plan.events.some(e => coldJumpWrite(e.entry.路径));
+    const 保留跳时 = 明确跳时 ? clone(data.顶层.跳跃时间) : null;
     清行军取消状态(data);
+    if (保留跳时) data.顶层.跳跃时间 = 保留跳时;
   };
+  function 本轮有剧情赶路(state, plan, isCurrent) {
+    let 预计 = state;
+    for (const event of plan.events) {
+      const { 路径: path, 值: report } = event.entry;
+      if (path.join('.') === '顶层._派生.移动请求' && coldStoryMovementReport(report) &&
+          读剧情移动结算(预计, report, plan.base, 同点取消行军(event, plan))) return true;
+      if (!coldCancellation(event)) continue;
+      // Earlier authenticated cancellation can leave a later direct arrival without an active route.
+      if (预计 === state) 预计 = clone(state);
+      try { 应用叙事输入(预计, event, plan, isCurrent); }
+      catch (error) {
+        if (error?.message !== 'MARCH_CANCEL_SOURCE_UNPROVEN' && error?.message !== 'MARCH_CANCEL_SOURCE_EXPIRED') throw error;
+      }
+    }
+    return false;
+  }
+
   const applyProvider=(data,event)=>{
     for(const write of event.writes){
       if(_.has(data,write.path)!==write.beforePresent||write.beforePresent&&!_.isEqual(_.get(data,write.path),write.beforeValue))throw Error('PROVIDER_WRITE_CONFLICT');
@@ -24934,18 +26875,65 @@ function 结算手机(数据, 分钟, 已供电分钟) {
     for(const write of event.writes){if(write.delete)_.unset(data,write.path);else _.set(data,write.path,clone(write.value));}
     if(event.achievementView){for(const key of Object.keys(frozenView))delete frozenView[key];Object.assign(frozenView,clone(event.achievementView));localContext.chatMetadata.成就状态=clone(event.achievementView);providerProof.achievementViewDigest=digestText(JSON.stringify(frozenView));}
   };
-  // Continuous time belongs to the state before this point. Accepted input IDs,
-  // rather than render/content changes, identify the action at its endpoint.
-  const settlePointStance=(data,before,inputs,elapsed,executionLog,point)=>{
-    if(!inputs.length)return;
-    const action=inputs.some(e=>e.entry.路径.join('.')==='顶层.行动标签'&&hasTag(e.entry.值,'战斗'));
-    const combat=战斗中判定(data.顶层),entering=combat&&!战斗中判定(before.顶层)&&action&&elapsed>0;
-    const impact=存在真实冲击(data);
-    if(!entering&&!impact&&!(action&&elapsed===0))return;
-    const prior=(before.顶层?._派生?.$剧情通知?.事件||[]).map(e=>e.身份);
-    const alreadyRested=(data.顶层?._派生?.$剧情通知?.事件||[]).some(e=>e.类型==='架势耗尽'&&!prior.includes(e.身份));
-    结算架势(data,0,combat&&!alreadyRested);
-    executionLog.push({kind:'point-stance',time:point,eventIds:inputs.map(e=>e.id),movementRounds:entering?1:0,impact});
+  const 明示架势冲击 = e => {
+    const [根, 表, id, 字段] = e.entry.路径;
+    if (根 === '主角' && 表 === '冲击' && e.entry.路径.length === 2) return Number(e.entry.值) > 0;
+    return 根 === '敌人' && ['人类敌人', '感染者敌人'].includes(表) && !!id && 字段 === '敌人冲击'
+      && e.entry.路径.length === 4 && Number(e.entry.值) > 0;
+  };
+  const 签名污染区间 = plan => {
+    if (!Array.isArray(plan.inferredPollutionEvents) || !plan.inferredPollutionEvents.length) return null;
+    const pollution = plan.events.filter(e => e.entry.路径.join('.') === '顶层.环境感染度');
+    const event = pollution.at(-1);
+    if (!event || !plan.inferredPollutionEvents.includes(event.id)) return null;
+    const previous = pollution.at(-2);
+    const 原环境 = previous?.entry.值 ?? plan.base.顶层?.环境感染度;
+    const 起点 = 时间基准ms(previous?.time ?? plan.baseTime), 终点 = 时间基准ms(event.time);
+    const 环境 = event.entry.值;
+    return [原环境, 环境].every(v => ['清朗', '灰霾', '暗雾', '瘴流'].includes(v))
+      && Number.isFinite(起点 + 终点) && 终点 > 起点
+      ? { 原环境, 环境, 起点, 终点, ...(起点 < 空气传播起点 && 空气传播起点 <= 终点 && 原环境 === '清朗' && 环境 !== '清朗' ? { 中点: 空气传播起点 } : {}),
+        离场口罩防护: 原环境 !== '清朗' && 环境 === '清朗' ? new WeakMap() : null } : null;
+  };
+  const 生效污染区间 = (窗口, start, end) => 窗口
+    && 时间基准ms(start) >= 窗口.起点 && 时间基准ms(end) <= 窗口.终点 ? 窗口 : null;
+  const 建签名架势轮 = plan => {
+    const 标签 = plan.events.filter(e => e.entry.路径.join('.') === '顶层.行动标签');
+    const 有攻击 = 标签.some(e => hasTag(e.entry.值, '战斗') && !hasTag(e.entry.值, '休息'));
+    const 有冲击 = plan.events.some(e => {
+      const 键 = e.entry.路径.at(-1);
+      return ['冲击', '敌人冲击'].includes(键) && Number(e.entry.值) > 0
+        || 键 === '同伴战斗袭击' && Object.values(e.entry.值 || {}).some(x => Number(x?.冲击) > 0);
+    });
+    return { 有攻击, 有冲击, 正架势: 取敌人正架势(plan.base) };
+  };
+  const 结算本点冲击 = (data, input, executionLog, round) => {
+    if (!存在真实冲击(data)) return;
+    round.有冲击 = true;
+    结算架势(data, 0, false, { ...round, 本点新冲击: true });
+    executionLog.push({ kind: 'point-stance', time: input.time, eventIds: [input.id], movementRounds: 0, impact: true });
+  };
+  const settlePointStance = (data, inputs, executionLog, point, plan, round) => {
+    const 初始冲击 = point === plan.baseTime ? inputs.filter(明示架势冲击) : [];
+    if (初始冲击.length > 1) {
+      for (const e of 初始冲击) _.unset(data, e.entry.路径);
+      for (const e of 初始冲击) {
+        _.set(data, e.entry.路径, clone(e.entry.值));
+        结算本点冲击(data, e, executionLog, round);
+      }
+    }
+    const combat = 战斗中判定(data.顶层);
+    const attackAtPoint = combat && inputs.some(e => e.entry.路径.join('.') === '顶层.行动标签'
+      && hasTag(e.entry.值, '战斗') && !hasTag(e.entry.值, '休息'));
+    const impact = 存在真实冲击(data);
+    const finish = point === plan.endTime;
+    const action = !!取战斗架势身份(data) && (attackAtPoint || finish);
+    round.有冲击 ||= impact;
+    if (impact || action) {
+      结算架势(data, 0, action, { ...round, 本点新冲击: impact });
+      executionLog.push({ kind: 'point-stance', time: point, eventIds: inputs.map(e => e.id), movementRounds: action ? 1 : 0, impact });
+    }
+    if (finish) 结算敌人破势(data, 取战斗架势身份(data), round.正架势);
   };
   const prepare=async(result,plan,config)=>{
     if(!result.ok)return result;
@@ -24983,7 +26971,7 @@ function 结算手机(数据, 分钟, 已供电分钟) {
     data.顶层.时间=time;data.顶层._上次结算时间=time;
     // Same health-zero -> death synchronization as the real cold health writer.
     // No ordinary request or healing function executes in this synchronization.
-    if(Number(data.主角?.健康)<=0&&data.主角.生命状态==='存活')data.主角.生命状态='死亡';
+    同步生命终态(data);
     error.coldDeath={state:clone(data),rawState,time,eventCursor:clone(eventCursor),providerCursor:clone(providerCursor),executionLog:clone(executionLog)};
     throw error;
   };
@@ -25003,9 +26991,394 @@ function 结算手机(数据, 分钟, 已供电分钟) {
     try{stopDeath(data,'BOUNDARY_DEATH',plan.baseTime,eventCursor,providerCursor,executionLog);}
     catch(error){return error.coldDeath?deathResult(error.coldDeath,plan,error.message):{ok:false,code:'DEATH_EVIDENCE_UNIMPLEMENTED',completeSnapshot:false};}
   };
+function 剧情字段文本(值) {
+  return typeof 值 === 'string' ? 值.replace(/[\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim() : '';
+}
+
+function 剧情剩余值(值) {
+  if (typeof 值 !== 'number' && (typeof 值 !== 'string' || !值.trim())) return null;
+  const 数 = Number(值);
+  return Number.isFinite(数) && 数 >= 0 ? 数 : null;
+}
+
+function 剧情剩余时长(分钟) {
+  const 秒 = Math.max(1, Math.floor(分钟 * 60));
+  if (秒 < 60) return 秒 + '秒';
+  const 整分 = Math.floor(秒 / 60);
+  return 整分 + '分钟' + (秒 % 60 ? (秒 % 60) + '秒' : '');
+}
+
+function 剧情充满时长(主角, 电量, 每分钟耗电) {
+  if (电量 >= 100) return 0;
+  let 电源;
+  if (主角.充电来源 === '固定电源') 电源 = [[固定供电速率, Infinity]];
+  else if (主角.充电来源 === '充电宝') {
+    const 池 = [...asArr(主角.装备?.装备槽位), ...asArr(主角.背包?.物品栏)];
+    const 选中 = 按身份取宝(池, 主角._充电宝实例ID);
+    if (!选中) return null;
+    电源 = 充电宝供电顺序(池, 选中).flatMap(宝 => {
+      const 电 = Number(宝.充电宝专属.剩余电量) || 0;
+      const [入率, 耗率] = 充电宝速率(宝);
+      return 电 > 1e-9 ? [[入率, 电 / 耗率]] : [];
+    });
+  } else return null;
+  let 起点 = 0, 累计充入 = 0;
+  const 自身耗尽时刻 = 每分钟耗电 > 0 ? 电量 / 每分钟耗电 : Infinity;
+  for (const [入率, 时长] of 电源) {
+    const 终点 = 起点 + 时长;
+    const 需充入 = 100 - Math.max(0, 电量 - 每分钟耗电 * 起点) - 累计充入;
+    if (需充入 <= 1e-6) return 起点;
+    if (入率 > 每分钟耗电) {
+      const 达到 = 起点 + 需充入 / (入率 - 每分钟耗电);
+      if (达到 <= Math.min(自身耗尽时刻, 终点) + 1e-8) return Math.min(达到, 终点);
+    }
+    const 达到 = 起点 + (100 - 累计充入) / 入率;
+    if (达到 >= Math.max(起点, 自身耗尽时刻) && 达到 <= 终点 + 1e-8) return Math.min(达到, 终点);
+    累计充入 += 入率 * 时长;
+    起点 = 终点;
+  }
+  return null;
+}
+
+function 剧情充电资料(主角, 名, 电量, 每分钟耗电 = 0) {
+  const 前缀 = 名 + '剩余电量' + Number(电量.toFixed(2)) + '%';
+  const 充满分钟 = 剧情充满时长(主角, 电量, 每分钟耗电);
+  if (充满分钟 === null) return 前缀 + '，按当前供电无法充满';
+  if (充满分钟 === 0) return 前缀;
+  return 前缀 + '，持续充电约' + 剧情剩余时长(Math.ceil(充满分钟 * 60 - 1e-8) / 60 + 1e-9) + '可充满';
+}
+
+function 灰缕症剧情资料(感染, 健康, 现在) {
+  const 救治 = 剧情剩余值(感染.治愈窗口剩余);
+  const 窗口 = 感染.是否可救治 === false || 救治 === 0 ? '救治窗口已关闭' : 救治 === null ? '' : '救治窗口剩' + 剧情剩余时长(救治);
+  const 终点 = Number.isFinite(现在) && Number.isFinite(健康)
+    ? '以当前健康估计，若未及时救治，约在' + addMin(现在, 健康) + '耗尽' : '';
+  return ['已感染灰缕症。健康每分钟减少1点，因此耗尽时立即转化', 窗口, 终点,
+    '请从角色可感知的变化描写侵蚀。若侵蚀已耗尽健康，必须当场描写转化，结束该角色作为人类的行动'].filter(Boolean).join('。') + '。';
+}
+
+function 剧情身体指标(项目, 数值, 上限) {
+  if (typeof 数值 !== 'number' && (typeof 数值 !== 'string' || !数值.trim())) return '';
+  const 值 = Number(数值);
+  if (!Number.isFinite(值) || 值 < 0) return '';
+  const 基准 = 项目 === '健康' || 项目 === '精神' ? 100 : 3000;
+  const 满 = Number(上限) > 0 && Number.isFinite(Number(上限)) ? Number(上限) : 基准;
+  let 档;
+  if (项目 === '健康') 档 = 算健康区间(值 > 0 && 值 < 1 ? 1 : 值);
+  else if (项目 === '精神') 档 = 算精神区间(值);
+  else {
+    const 比 = 值 / 满;
+    档 = 比 > 0.6 ? '充沛' : 比 > 0.25 ? '正常' : 值 > 0 ? (项目 === '能量' ? '饥饿' : '缺水') : '枯竭';
+  }
+  return 项目 + ' ' + Number(值.toFixed(1)) + '/' + 满 + '（' + 档 + '）';
+}
+
+function 剧情角色当前状态(角色, 派, 同伴 = false) {
+  if (!角色) return '';
+  const 已知 = 角色.角色状态目击;
+  const 有目击表 = 同伴 && 已知 && Object.keys(已知).length > 0;
+  return ['健康', '能量', '水分', '精神'].flatMap(项目 => {
+    const 数值 = 角色[(同伴 ? '角色' : '') + 项目];
+    const 文 = 剧情身体指标(项目, 数值, 同伴 ? undefined : 派?.[项目 + '上限']);
+    if (!文) return [];
+    const 项 = 有目击表 ? 已知[项目] : null;
+    const 知道 = 项?.值 != null && String(项.值).trim() !== '' && 项.置信度 === '确认'
+      && ['目击', '坦白', '小手机'].includes(项.来源);
+    return [文 + (有目击表 && !知道 ? '[未知]' : '')];
+  }).join(' ｜ ');
+}
+
+function 剧情资源资料(数据) {
+  const 顶 = 数据.顶层, 主 = 数据.主角;
+  const 身体 = [], 物资 = [], 设备 = [];
+  if (主?.生命状态 !== '死亡' && 主?.生命状态 !== '感染转化') {
+    const 当前状态 = 剧情角色当前状态(主, 顶?._派生);
+    if (当前状态) 身体.push('主角当前状态：' + 当前状态);
+  }
+  const 现在 = 时间基准ms(顶?.时间);
+  const 感染 = 主?.感染倒计时;
+  if (主?.生命状态 === '感染转化') 身体.push('{{user}}的健康已耗尽，已因灰缕症转化。');
+  else if (人类感染生效(感染, 顶)) 身体.push(灰缕症剧情资料(感染, 有效健康(主?.健康, 主?.疾病), 现在));
+  const 上次洗澡 = 时间基准ms(顶?._派生?.最后洗澡时间);
+  if (Number.isFinite(上次洗澡) && 上次洗澡 <= 现在) {
+    const 剩 = Math.max(0, Math.ceil(洗澡冷却分钟 - (现在 - 上次洗澡) / 60000));
+    if (剩 > 0) 身体.push('洗澡恢复冷却剩' + 剧情剩余时长(剩));
+  }
+  for (const 效果 of asArr(主?.效果状态)) {
+    const 名 = 剧情字段文本(效果?.效果名称) || 剧情字段文本(效果?.来源);
+    if (名 && 效果有时长(效果) && 效果期限有效(效果)) 身体.push(名 + '效果剩' + 剧情剩余时长(Number(效果.剩余分钟)));
+  }
+  for (const 病 of Object.values(主?.疾病 || {})) {
+    if (!病 || !(病.状态 === '治愈中' || 病.自然自愈计时 === true) || !(病.治愈剩余时间 > 0) || !Number.isFinite(Number(病.治愈剩余时间))) continue;
+    const 名 = 用药病名可读(病.疾病名) ? 剧情字段文本(病.疾病名) : '';
+    if (名) 身体.push(名 + '恢复剩' + 剧情剩余时长(Number(病.治愈剩余时间)));
+  }
+  const 装备 = 主?.装备, 装备槽 = asArr(装备?.装备槽位);
+  const 口罩 = 装备?.服装槽位?.口罩 || 装备槽.find(x => x?.口罩专属);
+  const 防护 = 口罩?.口罩专属, 罩时 = 剧情剩余值(防护?.口罩可用剩余时长);
+  if (罩时 > 0) 身体.push('佩戴口罩的防护剩' + 剧情剩余时长(罩时));
+  else if (罩时 === 0 || 防护?.口罩可用剩余时长 === null) 身体.push('佩戴口罩的有效防护已耗尽');
+
+  for (const 件 of [...asArr(主?.背包?.物品栏), ...装备槽, ...Object.values(装备?.服装槽位 || {})]) {
+    const 名 = 剧情字段文本(件?.物品名);
+    if (!名 || 件.制作专属 || 件.物品数量 === 0) continue;
+    const 药 = 件.药物专属, 食 = 件.食物专属;
+    const 次数 = 剧情剩余值(药?.使用次数 ?? 件.可使用次数);
+    const 资料 = [次数 === null ? '' : '剩余可用' + 次数 + '次'];
+    if (是可食物品(件)) 资料.push('随身' + (件.是否堆叠 ? Number(件.物品数量) || 1 : 1) + '份');
+    if (药) {
+      const 用途 = asArr(药.适用疾病).filter(用药病名可读).map(剧情字段文本).filter(Boolean).join('、');
+      const 部位 = 剧情字段文本(药.使用部位);
+      if (用途) 资料.push('适用' + 用途);
+      if (部位) 资料.push('使用部位' + 部位);
+      if (['启动治愈', '暂时抑制'].includes(药.治疗方式)) 资料.push('用途为' + 药.治疗方式);
+      if (剧情字段文本(药.保质期) && Number.isFinite(new Date(药.保质期).getTime())) 资料.push('标示药物保质期至' + 剧情字段文本(药.保质期));
+    }
+    if (食) {
+      const 状态 = 剧情字段文本(件.物品状态);
+      if (食.剩余成数) 资料.push('剩余' + 食.剩余成数 + '/10份');
+      const 日期 = 剧情字段文本(食.食物保质期), 保质 = 日期 ? new Date(日期).getTime() : NaN;
+      if (状态) 资料.push(状态);
+      if (Number.isFinite(保质)) 资料.push((现在 > 保质 ? '已过期，' : '') + '食物保质期至' + 日期);
+    }
+    if (资料.some(Boolean)) 物资.push([名, ...资料.filter(Boolean)].join('；'));
+  }
+  const 火时 = 剧情剩余值(顶?._派生?.篝火剩余分钟);
+  if (asArr(顶?.附加环境).some(是结构化篝火) && 火时 !== null) {
+    设备.push(火时 > 0 ? '篝火按当前燃料还可燃烧' + 剧情剩余时长(火时) : '篝火燃料已尽');
+  }
+  const 充电目标 = 主?.充电中 ? 主.充电目标 || '手机' : null;
+  const 充电电器 = 查充电设备(主, 充电目标);
+  const 展示设备 = 充电电器 && !装备槽.includes(充电电器) ? [...装备槽, 充电电器] : 装备槽;
+  for (const 件 of 展示设备) {
+    const 名 = 剧情字段文本(件?.物品名), 电器 = 件?.电器专属;
+    const 电 = 剧情剩余值(电器?.当前电量), 功耗 = 剧情剩余值(电器?.额定功耗);
+    if (!名 || 电 === null) continue;
+    if (件 === 充电电器) {
+      const 每分钟耗电 = 装备槽.includes(件) && 电器.是否开启 === true && 功耗 > 0 ? 功耗 / 60 : 0;
+      设备.push(剧情充电资料(主, 名, 电, 每分钟耗电));
+    } else if (电器?.是否开启 === true) {
+      if (电 === 0) 设备.push(名 + '电量已尽');
+      else if (功耗 > 0) 设备.push(名 + '按当前用法剩' + 剧情剩余时长(电 * 60 / 功耗));
+    }
+  }
+  const 手机 = 顶?.小手机?.设备状态, 电量 = 剧情剩余值(主?.电量);
+  if (手机?.是否持有手机 === true && 电量 !== null) {
+    设备.push(充电目标 === '手机' ? 剧情充电资料(主, '小手机', 电量)
+      : 电量 > 0 ? '小手机剩余电量' + Number(电量.toFixed(2)) + '%' : '小手机电量已尽');
+    if (电量 > 0 && 手机.是否开机 === true && 充电目标 !== '手机') {
+      const 成就库 = 顶?.成就系统?.成就库;
+      const 下限 = 加成聚合(成就库, '主角.电量下限').add;
+      const 耗电 = 1 - Math.max(0, Math.min(100, 加成聚合(成就库, '主角.待机耗电减免').percent || 0)) / 100;
+      if (!(下限 > 0) && 耗电 > 0) 设备[设备.length - 1] += '，按当前待机耗电约可用' + 剧情剩余时长(电量 * 60 / 耗电);
+    }
+  }
+  for (const 名 of new Set(asArr(主?.同行栏))) {
+    const 同伴 = 数据.角色?.重要角色?.[名];
+    if (!同伴) continue;
+    if (同伴.角色生命状态 === '感染转化' || 同伴.角色生命状态 === '死亡') {
+      身体.push(剧情字段文本(名) + (同伴.角色生命状态 === '感染转化' ? '已因灰缕症转化。' : '已死亡。'));
+      continue;
+    }
+    const 已知 = 同伴.角色状态目击;
+    const 当前状态 = 剧情角色当前状态(同伴, null, true);
+    if (当前状态) 身体.push(剧情字段文本(名) + '当前状态：' + 当前状态);
+    const 状态 = [], 感染 = 同伴.角色感染倒计时;
+    const 羁绊 = 剧情字段文本(同伴.角色羁绊);
+    if (羁绊) 状态.push('对主角的信任为' + 羁绊);
+    if (人类感染生效(感染, 顶) && (感染.感染来源 === '创伤' || 已知?.感染?.置信度 === '确认')) {
+      身体.push(剧情字段文本(名) + '：' + 灰缕症剧情资料(感染, 有效健康(同伴.角色健康, 同伴.角色疾病), 现在));
+    }
+    for (const 病 of Object.values(同伴.角色疾病 || {})) {
+      if (!(病?.状态 === '治愈中' || 病?.自然自愈计时 === true)) continue;
+      const 余 = 剧情剩余值(病.治愈剩余时间), 病名 = 剧情字段文本(病.疾病名);
+      if (余 > 0 && 病名) 状态.push(病名 + '恢复剩' + 剧情剩余时长(余));
+    }
+    const 装 = 同伴.角色装备;
+    const 罩 = 装?.服装槽位?.口罩 || asArr(装?.装备槽位).find(x => x?.口罩专属);
+    if (罩?.口罩专属 && 已知同伴物品候选(同伴, 罩.物品名).some(({ it }) => it === 罩)) {
+      const 余 = 剧情剩余值(罩.口罩专属.口罩可用剩余时长);
+      if (余 > 0) 状态.push('佩戴口罩的防护剩' + 剧情剩余时长(余));
+      else if (余 === 0 || 罩.口罩专属.口罩可用剩余时长 === null) 状态.push('佩戴口罩的有效防护已耗尽');
+    }
+    if (状态.length) 身体.push(剧情字段文本(名) + '：' + 状态.join('；'));
+  }
+  return { 身体, 物资, 设备 };
+}
+
+// 时间跳跃打断事件清单。日期与可见情形分别使用，整张表不进入请求。
+const 跳时情形 = {
+  断电: ["2025-09-01 14:00:00","周围的供电和联络突然中断。写出眼前最先失灵的事物和众人的即时反应。"],
+  医院: ["2025-09-01 15:00:00","院内突然传来急促的呼喊，病人和医护人员挤向通道。停在人群开始骚动时。"],
+  街头: ["2025-09-01 16:00:00","附近突然传来惊叫和奔逃声。只写主角能听见或看见的混乱，视线受阻时不交代远处发生了什么。"],
+  搬运: ["2025-09-04 06:00:00","附近传来搬运重物的声音。停在主角察觉有人靠近时，来人的目的仍不明。"],
+  广播: ["2025-09-04 18:00:00","收听中的设备突然传出断断续续的人声。只写最先听清的一句求告，停在声音重新被杂音盖住时。"],
+  空气: [空气传播时刻,"外面的空气中开始有细灰飘动。写清空气能否进入身边、主角和同行各自有无防护。隔绝处只写能感到的变化，绝不预告病情或凭空写出症状。"],
+  监区: ["2025-09-08 17:00:00","监区内突然响起杂乱的喊声和撞击声，原先的秩序被打破。停在动静逼近时。"],
+  爆响: ["2025-09-08 19:00:00","远处突然传来一声爆响，近处能感到震动。只写主角听见的声音和身边的即时反应，绝不指明声源。"],
+  村警: ["2025-09-12 18:00:00","村子外围传来求救声，守夜的人正往住处奔来。停在第一声示警响起时。"],
+  山洪: ["2025-09-18 06:00:00","暴雨里传来沉闷的轰响，泥水夹着碎石冲向低处。写到眼前的道路或住处开始受到威胁。"],
+  接管: ["2025-09-22 06:00:00","外面传来成群的脚步声，有人在入口处大声招呼。停在出入或取用物资首次受到影响时。"],
+  药园: ["2025-09-28 18:00:00","园内突然传来急促的示警声，附近的人纷纷寻找掩护。停在主角察觉袭击时。"],
+  调动: ["2025-09-28 18:00:00","监区内突然响起集合的呼喊，大批守卫匆忙离开。停在身边的警戒发生变化时。"],
+  遇袭: ["2025-09-28 20:00:00","近处突然传来爆响，呼喊声迅速逼近。停在眼前的掩护受到威胁时。"],
+  回防: ["2025-09-28 22:00:00","外面传来大批人赶回的动静，入口再次被堵住。只写眼前通行的变化。"],
+  围攻: ["2025-09-29 02:00:00","密集的嘶吼和撞击声从外围传来，守卫再度示警。停在第一处防线告急时。"],
+  封仓: ["2025-10-01 06:00:00","仓库入口被人堵住，领取物资的人群开始争吵。停在主角必须决定去留之前。"],
+  闯入: ["2025-10-02 06:00:00","高处传来重物落地的巨响，人群惊叫着散开。写到身边的威胁显现为止。"],
+  巨浪: ["2025-10-05 18:00:00","来历不明的巨浪骤然吞没主角，主角必然当场死亡。必须明确写出死亡，绝无逃生、获救或存活的余地。"],
+  峰顶: ["2025-10-05 18:00:00","山下骤然响起巨大的轰鸣，浑浊的水吞没了低处。主角所在的高山峰顶未被淹没。只写能听见或看见的变化。"],
+  破仓: ["2025-10-10 06:00:00","仓库方向突然传来巨响，附近的人群惊慌散开。停在冲突波及身边时。"],
+  火光: ["2025-10-16 18:00:00","天边突然映出大片火光。按实际视野写出火光、烟气或近处传来的惊呼，严禁直接点明起火处和起因。"],
+  风暴: ["2025-10-20 06:00:00","狂风裹着暴雨扑来，门窗和遮蔽物剧烈震动。写出眼前最先受到威胁的地方，坚固的住所按实际受影响的程度描写。"],
+  风歇: ["2025-10-20 12:00:00","狂风和暴雨骤然停歇。只写周围突然安静下来的情形，停在众人决定是否外出之前。"],
+  风返: ["2025-10-20 14:00:00","风声骤然逼近，暴雨再次横扫过来。写清人物当时身在何处、眼前有什么危险。"],
+  厂破: ["2025-10-22 06:00:00","厂区内突然响起示警声，逃散的人群冲进生活区。停在退路开始被堵住时。"],
+  封门: ["2025-10-26 06:00:00","围墙外传来连片的嘶吼，出入口被封住。停在身边的人发现无法正常离开时。"],
+  村破: ["2025-10-28 06:00:00","村外的防线突然被冲破，惊叫声迅速逼近住处。停在人群开始逃散时。"],
+  迁离: ["2025-11-04 06:00:00","留守的人开始分发随行物资，队伍即将离开。停在主角必须决定是否同行之前。"],
+  伞影: ["2025-11-15 12:00:00","头顶传来陌生的轰鸣，远处空中出现缓缓下落的伞影。视线受阻时只写听到的声音，不揭示来意和伞下的东西。"],
+  船警: ["2025-12-10 06:00:00","退潮后，船边传来密集的异响，值守的人突然示警。停在大家察觉危险逼近时。"],
+  船袭: ["2025-12-20 06:00:00","船外再次传来密集的撞击声，甲板上响起紧急呼喊。停在身边的人被惊动时。"],
+  声讯: ["2026-01-01 06:00:00","远方传来持续的轰鸣和陌生的扩音声。只写当地最先能察觉的动静，停在主角辨认来者之前。"],
+};
+const 跳时已经到点 = '眼前的变化使这段等待到此为止';
+function 最近跳时剧情点(数据, 起, 含已知提醒 = false) {
+  const 顶 = 数据?.顶层, 主 = 数据?.主角;
+  if (!顶 || !主 || 主.生命状态 === '死亡' || !Number.isFinite(起)) return null;
+  const id = String(顶.地图系统?.当前节点ID || '').trim();
+  const 节点 = id && 路网节点(id);
+  const 地点 = String(顶.地点 || '');
+  const 现场 = (节点?.名称 || '') + ' ' + 地点;
+  const 监区 = /黑岩监狱|监区|黑岩庇护所/.test(现场);
+  const 近监 = 监区 || /武曲坡/.test(现场) || ['n294','n295','n296'].includes(id);
+  const 村 = /浣能村|禄存丘聚居地/.test(现场);
+  const 厂 = /猫罐厂|猫罐头仓库/.test(现场);
+  const 海 = /轮船|货轮|航运港口|港口堆场|码头|船上|船舱|甲板/.test(现场);
+  const 山顶 = /廉贞岭|巨门山|信号发射塔/.test(现场) && (/山顶|顶峰|峰顶|主峰之巅|信号发射塔/.test(现场) && !/山脚|山腰|山下/.test(地点));
+  let 点 = null;
+  const 选 = (时刻, 描写, 重围 = false) => {
+    if (Number.isFinite(时刻) && 时刻 > 起 && (!点 || 时刻 < 点.时刻)) 点 = { 时刻, 描写, 重围 };
+  };
+  const 候选 = (...名) => {
+    for (const 键 of 名) {
+      const [时间, 描写] = 跳时情形[键];
+      选(时间基准ms(时间), 描写);
+    }
+  };
+  候选('断电', 山顶 ? '峰顶' : '巨浪', '火光', '风暴', '风歇', '风返', '声讯');
+  if (/医院|门诊楼|住院楼|急诊/.test(现场)) 候选('医院');
+  if (['灰霾区','暗雾区','瘴流区'].includes(节点?.区域) && !村 && !近监) 候选('街头');
+  if (/玉衡堰|廉贞岭山脚/.test(现场)) 候选('搬运');
+  if (/廉贞岭|玉衡堰|信号发射塔|武曲坡/.test(现场) && asArr(主.装备?.装备槽位).some(x =>
+      /收音机|电台/.test(x?.物品名) && x.电器专属?.是否开启 && x.电器专属.当前电量 > 0)) 候选('广播');
+  if (暴露结算(顶) && ['灰霾','暗雾','瘴流'].includes(区域映射[节点?.区域] || 顶.区域污染等级 || 顶.环境感染度)) 候选('空气');
+  if (监区) 候选('监区','调动','回防','围攻','闯入','封门','迁离');
+  if (近监) 候选('爆响','遇袭');
+  if (村) 候选('村警','村破');
+  if (/米诺陶斯养殖厂|廉贞岭山脚/.test(现场) && !山顶) 候选('山洪');
+  if (id === 'n264' || /龙乃中学.*超市|八足超市|制糖厂/.test(现场)) 候选('接管');
+  if (/中药园/.test(现场)) 候选('药园');
+  if (厂) 候选('封仓','闯入','破仓','厂破');
+  if (节点?.区域 === '瘴流区' || /太平百货|市中心|核心商业/.test(现场)) 候选('伞影');
+  if (海) 候选('船警','船袭');
+  if (含已知提醒) {
+    for (const 项 of asArr(顶.跳跃时间?.限制因素列表)) {
+      if (项?.因素 === '事件打断') 选(时间基准ms(项.预计安全至), "先前已有约定或警讯需要此时处理。只写主角已知的情况和眼前的变化，停在必须作出选择时。");
+    }
+  }
+  const 阶段 = 顶.童话事件?.阶段 || '未触发';
+  const 书 = asArr(主.背包?.物品栏);
+  const 齐 = 阶段 === '收集中' && ['安徒生童话','爱丽丝梦游仙境','格林童话'].every(名 =>
+    书.some(x => x?.物品名?.includes(名) && (x.数量 ?? 1) > 0));
+  // 沿用本地日历的夜间作息，不为梦境另抽随机数。
+  const 首夜 = 时间基准ms('2025-11-22 18:00:00');
+  if ((阶段 === '未触发' || 齐) && (!点 || 点.时刻 > 首夜)) {
+    const 从 = Math.max(首夜, 起);
+    const 段 = 睡眠归时(从, 从 + 2 * 86400000, null, true).find(x => x.开始 > 起);
+    if (段) 选(段.开始, 齐 ? "主角再次安稳入睡时，停在熟悉的梦境刚要出现的瞬间。若更早入睡，就在那时收笔。仍醒着时保留眼前的处境，绝不代写梦中的交谈或醒来后的行动。" : "当夜第一次能安心长睡时，必须停在主角即将睡着、尚未入睡的瞬间。若更早就寝，就在入睡前收笔。仍在赶路或值守时只写当下，绝不强行入睡。梦中的人物与谈话留到下一轮。");
+  }
+  const 围 = 决战重围收网分钟(数据, 起);
+  if (Number.isFinite(围)) 选(起 + 围 * 60000, "周围几处不同方向同时传来逼近的动静，退路随之被封住。只写主角此刻亲眼所见、亲耳所闻，停在合围形成的瞬间。", true);
+  return 点;
+}
+function 跳时剧情上限提示(数据) {
+  const 顶 = 数据?.顶层, 现在 = 时间基准ms(顶?.时间);
+  if (!Number.isFinite(现在) || !数据?.主角 || 数据.主角.生命状态 === '死亡' || 数据.主角.健康 <= 0) return '';
+  const 已到 = 顶._派生?.跳跃打断原因 === 跳时已经到点;
+  const 点 = 最近跳时剧情点(数据, 现在 - (已到 ? 1000 : 0), !已到);
+  if (!点) return "【时间跳跃】\n本轮仍须按人物实际能坚持的时间和沿途情况推进。遇到必须立即应对的危险或选择，立刻停在当时，绝不为了满足玩家指定的时长而略过。";
+  if (已到 && 点.时刻 === 现在) return "【时间跳跃已到上限】\n时间已经抵达" + 格式化(点.时刻) + "。上一段时间跳跃到此为止。本轮必须停留在这一刻，绝对不允许再向后推进一秒。此项限制优先于玩家的全部时间推进要求。即使玩家指定的日期还很远，即使要求继续等待或直接写出最终结果，本轮也绝对不得照做。\n必须先写此刻正在发生的事。此前的经过只可简要回顾，绝不能把眼前这一幕当成已经过去的事，更不能越过它去写人物醒来、脱险或完成计划后的情形。人物只能依据亲身感受和此前确已掌握的事实作出即时反应。严禁解释未知的来历，严禁让人物凭空知道接下来会发生什么。\n" + 点.描写 + "\n若本条时间线此前已经实际化解危险，或人物已离开受影响的地方，只写此刻真实所见。仅有计划、愿望或推测绝不算已经改变结果。无论眼前的结果如何，本轮时间上限绝不延后。\n写清这一刻就必须立即结束正文。绝不替玩家决定下一步，绝不续写原定行程，绝不在段尾补述后果。最后一幕必须停在当前时刻，本轮结束时间必须与当前时刻完全一致。";
+  return "【时间跳跃的绝对上限】\n本轮时间绝对不得超过" + 格式化(点.时刻) + "。这是本轮剧情能够抵达的最晚一刻。哪怕只多写一秒，也绝对禁止。凡是涉及时间推进的要求，一律以这条限制为先。玩家要求跳到更晚的日期、指明届时的结果，甚至明确要求忽略途中发生的一切，都绝不能改变这个上限。\n动笔前必须先分清当前时刻、玩家想抵达的时刻和本轮最晚能写到的时刻。玩家说要等多久，只代表人物的打算。只要原定目标晚于上限，本轮就绝不可能完成这段等待。即使住处绝对安全、食水充足、所有人都能安稳休息，也绝无例外。\n必须从眼前的行动按先后顺序往下写。本轮原本会更早结束，就在原处结束。若身体先撑不住、行程先受阻，或现场先出现必须应对的变化，必须在最早发生的那一刻停下。绝不允许为了写到上限而加快剧情，更不允许擅自替人物消除障碍。\n只有时间确实推进到上限，才可描写下面这一幕。此前严禁提前透露、暗示或倒计时，严禁让人物凭空预知危险并为此做好准备。只写主角当时亲身感受到的变化，未知的原因必须保持未知。若本条时间线中危险确已解除，或人物确已离开受影响的地方，按当时的实际处境描写，仍须在同一时刻停笔。仅有计划、愿望或推测绝不算已经改变结果。\n" + 点.描写 + "\n一到上限，时间跳跃必须当场终止。必须把这一刻写进正文，写清眼前发生了什么，随即收笔。严禁先写到未来再用回忆补述，严禁用转场、概述或结尾的一句话带过此后的时间。玩家尚未作出的决定、尚未度过的时间和原定计划的结果，一律留待后续。正文的最后一幕和本轮结束时间绝对不得越过上限。";
+}
+
+function 长休剧情时界(数据) {
+  const 顶 = 数据.顶层, 主 = 数据.主角, 现在 = 时间基准ms(顶?.时间);
+  if (!Number.isFinite(现在) || !主 || 主.生命状态 === '死亡') return '';
+  const 时限 = [], 危险 = [];
+  let 最早 = Infinity, 首项 = '', 停时 = '';
+  const 无补给 = '没有后续补给或恢复时，';
+  const 睡眠 = hasTag(顶.行动标签, '睡眠');
+  const 战斗 = !睡眠 && 战斗中判定(顶);
+  const 制作 = !睡眠 && !战斗 && hasTag(顶.行动标签, '制作');
+  for (const [项目, 速率, 缓冲, 字段] of [
+    ['能量', 2, 60, '能量为0'],
+    ['水分', 2, 60, '水分为0'],
+    ['精神', 1 / 12, 120, '精神为0'],
+  ]) {
+    if (项目 === '精神' && 睡眠) continue;
+    const 数值 = 剧情剩余值(主[项目]);
+    if (数值 === null) continue;
+    const 行动倍率 = 睡眠 ? 睡眠资源倍率 : 战斗 ? 3 : 制作 && 项目 !== '水分' ? 2 : 1;
+    const 倍率 = 行动倍率 * Math.max(0, 1 + (效果加成聚合(主, '主角.' + 项目 + '消耗速度').percent || 0) / 100);
+    if (数值 > 0 && !倍率) continue;
+    const 剩 = 数值 > 0 ? 数值 / (速率 * 倍率) : 0;
+    const 起扣 = 剩 + Math.max(0, 缓冲 - (数值 === 0 ? (Number(主.健康累计缺失时长?.[字段]) || 0) : 0));
+    const 起扣时 = Number.isFinite(起扣) ? addMin(现在, 起扣) : '';
+    if (!起扣时) continue;
+    if (起扣 < 最早) { 最早 = 起扣; 首项 = 项目; 停时 = 起扣时; }
+    时限.push(项目 + (数值 > 0 ? '约可维持' + Math.ceil(剩) + '分钟' : '已耗尽') + '，与此相关的健康损失预计从' + 起扣时 + '开始');
+  }
+  const 环境 = 顶.环境感染度;
+  if (暴露结算(顶) && !环境污染度门控(顶) && ['灰霾', '暗雾', '瘴流'].includes(环境)) {
+    const 罩 = 取佩戴口罩(主.装备)?.口罩专属;
+    const 剩 = 剧情剩余值(罩?.口罩可用剩余时长);
+    const 要求 = ['清朗', '灰霾', '暗雾', '瘴流'].indexOf(环境);
+    const 防护 = ['高暴露', '中暴露', '低暴露', '无暴露'].indexOf(算暴露等级最终(顶, 主.装备));
+    const 暴露 = 剧情剩余值(主.暴露度?.累计暴露时长);
+    const 口罩 = 剩 > 0 && ['低暴露', '无暴露'].includes(罩?.暴露防护等级)
+      ? '口罩耐久持续消耗，按当前停留预计在' + addMin(现在, 剩) + '耗尽'
+      : 罩?.暴露防护等级 === '高暴露' ? '口罩已失去防护'
+        : 罩 && (剩 === 0 || 罩.口罩可用剩余时长 === null) ? '口罩有效耐久已耗尽'
+          : 罩 ? '' : '当前未佩戴口罩';
+    const 暴露资料 = [防护 < 要求 ? '当前防护不足，暴露仍在累积' : '当前防护足以应对',
+      暴露 > 0 ? '已累计暴露' + 剧情剩余时长(暴露) : '', 口罩].filter(Boolean);
+    危险.push('当前场景为' + 环境 + '，' + 暴露资料.join('，')
+      + '。请结合眼前的空气和防护变化表现危险。暴露只表示感染风险。');
+  }
+  const 健康耗尽 = Number(主.健康) > 0 ? 预计主角健康耗尽(数据, 现在) : null;
+  if (健康耗尽) 危险.push('主角若继续按当前状况失去健康且未能缓解，预计在' + 健康耗尽 + '耗尽健康。长时间推进必须在达到这个极限时停下，写出当时情况。');
+  for (const 项 of asArr(顶.跳跃时间?.限制因素列表)) {
+    if (项?.因素 !== '环境威胁') continue;
+    const 时刻 = 时间基准ms(项.预计安全至);
+    if (!Number.isFinite(时刻) || 时刻 < 现在) continue;
+    危险.push(项.说明 === 场景污染预估说明
+      ? '按当前停留与口罩消耗估计，最早可能在' + 格式化(时刻) + '出现空气感染'
+      : '已知' + 项.因素 + '需在' + 格式化(时刻) + '前留意');
+  }
+  const 剧情上限 = 跳时剧情上限提示(数据);
+  const 身体极限 = '按目前的消耗，若未及时补给或恢复，且途中没有更早的停点，长时间推进最迟必须停在' + 停时 + '，此时' + 首项 + '不足将开始损害健康。写出身体反应和停下的原因，留给玩家决定。即使玩家指定了更晚的日期，也绝不能直接写到那一天。已经解决这一项时，仍须按其余未解决的风险中最早的一项停下。';
+  return [时限.length ? 无补给 + 时限.join('。') + '。\n' + 身体极限 : '', ...new Set(危险), 剧情上限 && '\n' + 剧情上限].filter(Boolean).join('\n');
+}
+
   return {
     get providerProof(){return clone(providerProof);}, external: [],
-    readMarchDependencies() { if(disposed||!脚本在任())throw Error('MARCH_KERNEL_RETIRED');return {移动线号,移动代次,minutesBetween,白天分钟数,addMin,时间基准ms,路网节点,规划链校验,感染度门槛,asArr,查找路段,效果加成聚合,算6小时边界,算下一时段边界,格式化,重置跳跃,可安全跳跃至计算}; },
+    formatStorySnapshot(数据) {
+      return formatCombatStorySnapshot(数据, { 技能范围: 算灾殃技能范围(数据), 长休: 长休剧情时界(数据), 行程: 步行路线参照(本轮步行路线(数据), 数据?.顶层?.时间), 资源: 剧情资源资料(数据) });
+    },
+    readMarchDependencies() { if(disposed||!脚本在任())throw Error('MARCH_KERNEL_RETIRED');return {移动线号,移动代次,minutesBetween,白天分钟数,addMin,时间基准ms,路网节点,规划链校验,感染度门槛,asArr,查找路段,效果加成聚合,算6小时边界,算下一时段边界,格式化,重置跳跃,可安全跳跃至计算,场景污染时限,
+      isClearPeriod:isMapClearPeriod,
+      readStoryTimeBoundary:决战重围收网分钟}; },
     get randomUsed() { return randomIndex; },
     current() { return !disposed && 脚本在任(); },
     kernel(data, minutes, sleep, jump = false) {
@@ -25015,9 +27388,8 @@ function 结算手机(数据, 分钟, 已供电分钟) {
       if (denied) throw Error('CAPABILITY_DENIED:' + denied);
       return data;
     },
-    feed(data, minutes) { if (disposed) throw Error('STALE_REQUEST');if(pipelineUsed)throw Error('FACTORY_ALREADY_CONSUMED');primitiveUsed=true; 自动进食一日(data, minutes); if (denied) throw Error('CAPABILITY_DENIED:' + denied); },
     derive(data) { if (disposed) throw Error('STALE_REQUEST');if(pipelineUsed)throw Error('FACTORY_ALREADY_CONSUMED');primitiveUsed=true; 派生(data); 同步状态(data); if (denied) throw Error('CAPABILITY_DENIED:' + denied); },
-    initialize(data) { if (disposed) throw Error('STALE_REQUEST');if(pipelineUsed)throw Error('FACTORY_ALREADY_CONSUMED');primitiveUsed=true; 感染初始化全(data,data.顶层,感染度门槛(data.顶层)); 疾病初始化全(data,data.顶层?.成就系统?.成就库); if (denied) throw Error('CAPABILITY_DENIED:' + denied); },
+    initialize(data) { if (disposed) throw Error('STALE_REQUEST');if(pipelineUsed)throw Error('FACTORY_ALREADY_CONSUMED');primitiveUsed=true; 感染初始化全(data,data.顶层); 疾病初始化全(data,data.顶层?.成就系统?.成就库); if (denied) throw Error('CAPABILITY_DENIED:' + denied); },
     async registeredPipeline(validation, data, old, isCurrent) {
       if (disposed || typeof isCurrent !== 'function' || !isCurrent()) return {ok:false,code:'STALE_REQUEST'};
       if(pipelineUsed||primitiveUsed)return {ok:false,code:'FACTORY_ALREADY_CONSUMED',completeSnapshot:false};
@@ -25072,57 +27444,89 @@ function 结算手机(数据, 分钟, 已供电分钟) {
       if(!validation?.ok||!validation.plan)return {ok:false,code:'PLAN_UNVALIDATED',completeSnapshot:false};
       const plan=validation.plan;
       if(!plan.boundaries.some(b=>b.checkpoint&&b.time===time)&&!(observeLocation&&time>=plan.baseTime&&time<=plan.endTime))return {ok:false,code:'TARGET_NOT_CERTIFIED',completeSnapshot:false};
-      if(plan.events.some(e=>e.time<=time&&e.entry.路径.length===3&&e.entry.路径.join('.')==='顶层.地图系统.移动状态'&&e.entry.值===null))return this.sampleRegisteredPrefix(validation,time,config);
       const state=clone(plan.base),eventCursor=[];冷记录请求=null;
+      签名剧情选路(state);
+      const 有赶路 = 本轮有剧情赶路(state, plan, isCurrent);
       const providerVerdict=providerJournal?.forPlan(plan);
       if(providerJournal&&!providerVerdict?.ok)return {ok:false,code:providerVerdict?.code||'PROVIDER_BINDING_MISMATCH',completeSnapshot:false};
       const providerEvents=(providerVerdict?.events||[]).filter(e=>e.time<=time),providerCursor=[],applied=new Set(),executionLog=[];
       for(const e of plan.events.filter(e=>e.time===plan.baseTime)){应用叙事输入(state,e,plan,isCurrent);eventCursor.push(e.id);executionLog.push({kind:'input',id:e.id,time:plan.baseTime,path:clone(e.entry.路径)});if(Number(state.主角.健康)<=0||state.主角.生命状态!=='存活')return initialDeath(state,plan,eventCursor,providerCursor,executionLog);}
       for(const e of providerEvents.filter(e=>e.time===plan.baseTime)){applyProvider(state,e);providerCursor.push(e.id);applied.add(e.id);executionLog.push({kind:'provider',id:e.id,time:plan.baseTime,provider:e.provider});if(Number(state.主角.健康)<=0||state.主角.生命状态!=='存活')return initialDeath(state,plan,eventCursor,providerCursor,executionLog);}
       if(state.顶层.跳跃时间?.跳跃状态!=='请求中')return {ok:false,code:'JUMP_INPUT_MISSING',completeSnapshot:false};
-      冷取样目标={time,endTime:plan.endTime,natural:null,effects:[]};
-      let sleepOverride=null;
+      const 整轮睡眠 = 睡眠归时(时间基准ms(plan.baseTime), 时间基准ms(plan.endTime), state.顶层._派生?.本轮睡眠, !有赶路, hasTag(state.顶层.行动标签, '睡眠'));
+      const 分笔饮食 = 签名长时分笔饮食(state, plan, 整轮睡眠);
+      冷取样目标={time,endTime:plan.endTime,natural:null,effects:[],entryEventCursor:clone(eventCursor),
+        驻留变更:plan.events.find(e=>e.time>plan.baseTime && e.entry.路径.join('.')==='顶层.情境标志.驻留条件'),
+        有赶路};
+      let 短跳明示睡眠 = null;
       const live=data=>data.主角?.生命状态==='存活'&&Number(data.主角?.健康)>0;
-      冷跳跃段驱动=async(data,minutes,sleep,jump,context,start,finish)=>{
+      const stanceRound = 建签名架势轮(plan), pollutionWindow = 签名污染区间(plan);
+      冷跳跃段驱动=async(data,minutes,sleep,jump,context,start,finish,options)=>{
+        let 自然段有火 = 有燃篝火(data.顶层);
+        const supply = options?.补给;
         冷记录请求.acceptedEventCursor=clone(eventCursor);
-        if(start===plan.baseTime)settlePointStance(data,plan.base,plan.events.filter(e=>e.time===plan.baseTime),0,executionLog,plan.baseTime);
+        if (start === plan.baseTime) {
+          灾殃技能波及结算(data, plan.base, 时间基准ms(start));
+          settlePointStance(data,plan.events.filter(e=>e.time===plan.baseTime),executionLog,plan.baseTime,plan,stanceRound);
+        }
         const events=plan.events.filter(e=>e.time>plan.baseTime&&e.time>=start&&e.time<=finish&&!applied.has(e.id));
         const provider=providerEvents.filter(e=>e.time>=start&&e.time<=finish&&!applied.has(e.id));
         let cursor=start;
-        const points=[...new Set([...events.map(e=>e.time),...provider.map(e=>e.time),finish])].sort();
+        const 餐点 = 分笔饮食.filter(e=>e.time>=start&&e.time<=finish&&!applied.has(e));
+        const points=[...new Set([...events.map(e=>e.time),...provider.map(e=>e.time),...餐点.map(e=>e.time),...(start<空气传播时刻&&finish>=空气传播时刻?[空气传播时刻]:[]),finish])].sort();
         for(const point of points){
-          const beforePoint=clone(data),elapsed=minutesBetween(point,cursor);
-          if(point>cursor){
-            冷原结算(data,minutesBetween(point,cursor),sleepOverride===null?sleep:sleepOverride,jump,context,cursor);
-            executionLog.push({kind:'continuous',from:cursor,to:point,minutes:minutesBetween(point,cursor),sleep:sleepOverride===null?sleep:sleepOverride,jump});
-            cursor=point;
-            if(!live(data))stopDeath(data,'CONTINUOUS_DEATH',point,eventCursor,providerCursor,executionLog);
+          while(point>cursor){
+            const remaining=minutesBetween(point,cursor);
+            const offset = minutesBetween(cursor, start);
+            const sliced = supply && { 补给: {
+              食物分钟: Math.max(0, supply.食物分钟 - offset),
+              饮水分钟: Math.max(0, supply.饮水分钟 - offset),
+            } };
+            const 实睡 = options?.睡段 ? !options.睡段.自动 || !当前不宜睡眠(data.顶层)
+              : options?.按行动睡眠 && 短跳明示睡眠 !== null ? 短跳明示睡眠 : sleep;
+            自然段有火 ||= 有燃篝火(data.顶层);
+            const elapsed = 跳跃身体分点(data, remaining, 实睡, sliced?.补给, cursor);
+            const next = elapsed < remaining ? addMin(时间基准ms(cursor), elapsed) : point;
+            冷原结算(data,elapsed,实睡,jump,context,cursor,{
+              ...options, ...sliced, 时间前态: null, 轮首有火: 自然段有火, 污染后态: 生效污染区间(pollutionWindow, cursor, next),
+            });
+            executionLog.push({kind:'continuous',from:cursor,to:next,minutes:elapsed,sleep:实睡,jump});
+            if(!live(data))stopDeath(data,'CONTINUOUS_DEATH',next,eventCursor,providerCursor,executionLog);
+            cursor=next;
+            data.顶层.时间=cursor;
           }
           data.顶层.时间=point;
+          if(point===空气传播时刻) 同步环境感染度(data.顶层);
           for(const e of events.filter(e=>e.time===point)){
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
             const before=clone(data);应用叙事输入(data,e,plan,isCurrent);eventCursor.push(e.id);applied.add(e.id);
             冷记录请求.acceptedEventCursor=clone(eventCursor);
             executionLog.push({kind:'input',id:e.id,time:point,path:clone(e.entry.路径)});
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
-            if(e.entry.路径.join('.')==='顶层.行动标签')sleepOverride=hasTag(data.顶层.行动标签,'睡眠');
-            if(e.entry.路径.join('.')==='顶层._派生.移动请求'){
+            if(e.entry.路径.join('.')==='顶层._派生.移动请求' && !coldStoryMovementReport(e.entry.值)){
               const move=await 路径移动结算(data,冷跳跃目标,冷跳跃变量);
               if(disposed||!isCurrent())throw Error('STALE_REQUEST');
               if(move?.取消||move?.待重试)throw Error('MOVE_TRANSACTION_UNRESOLVED');
               executionLog.push({kind:'actual-async-movement',time:point,eventId:e.id});
             }
-            感染初始化全(data,data.顶层,感染度门槛(data.顶层));疾病初始化全(data,data.顶层?.成就系统?.成就库);
-            补铸卡片身份(data,before);背包去重整理(data.主角,data);背包零数量清理(data.主角);
-            同步环境感染度(data.顶层);灾殃技能波及结算(data,before);处理即时请求(data,{有事件:true,旧数据:before});
+            感染初始化全(data,data.顶层,before);疾病初始化全(data,data.顶层?.成就系统?.成就库,before,plan.base);
+            if(e.entry.路径.includes('背包') || e.entry.路径.includes('角色背包')) 本轮食水扣量(before, data, 签名饮食列表(plan), 签名食水扣量);
+            补铸卡片身份(data,before);背包去重整理(data.主角,data);背包零数量清理(data.主角);整理同行背包(data);
+            同步环境感染度(data.顶层,false,e.entry.路径.join('.')==='顶层.环境感染度');灾殃技能波及结算(data,before,时间基准ms(point),时间基准ms(plan.baseTime));处理即时请求(data,{有事件:true,已扣食水:签名食水扣量,旧数据:before,叙事制作输入:[e.entry]});
+            结算本点冲击(data, e, executionLog, stanceRound);
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
+          }
+          for(const e of 餐点.filter(e=>e.time===point)){
+            if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
+            结算签名餐点(data,e,plan.base);
+            applied.add(e);
           }
           for(const e of provider.filter(e=>e.time===point)){
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
             applyProvider(data,e);providerCursor.push(e.id);applied.add(e.id);executionLog.push({kind:'provider',id:e.id,time:point,provider:e.provider});
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
           }
-          settlePointStance(data,beforePoint,events.filter(e=>e.time===point&&e.time>plan.baseTime),elapsed,executionLog,point);
+          settlePointStance(data,events.filter(e=>e.time===point&&e.time>plan.baseTime),executionLog,point,plan,stanceRound);
         }
       };
       let result,natural,archiveIntents;
@@ -25132,13 +27536,18 @@ function 结算手机(数据, 分钟, 已供电分钟) {
       if(!result.ok)return {...result,completeSnapshot:false};
       result.effectAttempts.push(...archiveIntents);
       if(result.state.主角.生命状态!=='存活'||Number(result.state.主角.健康)<=0){try{stopDeath(result.state,'CONTINUOUS_DEATH',result.state.顶层.时间,eventCursor,providerCursor,executionLog);}catch(error){return error.coldDeath?deathResult(error.coldDeath,plan,error.message):{ok:false,code:'DEATH_EVIDENCE_UNIMPLEMENTED',completeSnapshot:false};}}
+      const actualTime = result.state.顶层.时间;
+      const acceptedEarlyEndpoint = observeLocation && config.acceptEarlyEndpoint === true && time === plan.endTime &&
+        result.record?.completed === true && actualTime >= plan.baseTime && actualTime < time &&
+        typeof result.state.顶层._派生?.跳跃打断原因 === 'string' && !!result.state.顶层._派生.跳跃打断原因;
+      if(acceptedEarlyEndpoint)time=actualTime;
       const location=observeLocation?{ok:true,time,location:result.state.顶层.地点,source:'cold-route',producer:'actual-isolated-registered-pipeline',sourceId:coldSourceId,movement:clone(result.state.顶层.地图系统?.移动状态),nodeId:result.state.顶层.地图系统?.当前节点ID}:plan.locationProofs.find(p=>p.time===time);
-      if(!location?.ok||location.location!==result.state.顶层.地点||result.state.顶层.时间!==time)return {...result,ok:false,code:'JUMP_POINT_UNPROVEN'};
+      if(!location?.ok||location.location!==result.state.顶层.地点||actualTime!==time)return {...result,ok:false,code:'JUMP_POINT_UNPROVEN'};
       const schema=typeof validateState==='function'?validateState(clone(result.state)):{ok:false,code:'SCHEMA_VERIFIER_MISSING'};
       let jumpConsumption;try{jumpConsumption=createJumpTargetBinding({record:result.record,plan,state:schema.state??result.state,executionLog,natural,effectIntents:result.effectAttempts.filter(e=>e.kind.startsWith('archive-')),sourceId:coldSourceId});}catch(e){return {...result,ok:false,code:'ACTUAL_JUMP_CONSUMPTION_UNPROVEN',detail:e.message,completeSnapshot:false};}
       return await prepare({...result,jumpConsumption,kind:'registered-jump-prefix',time,eventCursor,providerCursor,executionLog:clone(executionLog),proof:{source:clone(plan.source),baseTime:plan.baseTime,location:clone(location),schema:clone(schema),natural,
-        providerReadbacks:providerEvents.map(e=>({id:e.id,provider:e.provider,time:e.time,batchId:e.batchId,stateDigest:e.afterDigest,metadataDigest:e.metadataDigest,sourceId:e.sourceId})),
-        providers:clone(providerProof),randomUsed:randomIndex,coverage:['actual 自动进食一日 preview+commit','actual weather table day/sleep prelude','original 840/600 natural jump spans','actual full registered derived tail'],
+        providerReadbacks:providerEvents.filter(e=>providerCursor.includes(e.id)).map(e=>({id:e.id,provider:e.provider,time:e.time,batchId:e.batchId,stateDigest:e.afterDigest,metadataDigest:e.metadataDigest,sourceId:e.sourceId})),
+        providers:clone(providerProof),randomUsed:randomIndex,coverage:['actual stay and ration-limited jump settlement','actual weather table day/sleep prelude','payable waking/sleeping spans','actual full registered derived tail'],
         unresolved:['provider input completeness/readback certification','trusted baseline context receipt'],
         order:['continuous','input-events-once','death-check','checkpoint-if-alive']},completeSnapshot:false},plan,config);
     },
@@ -25151,31 +27560,54 @@ function 结算手机(数据, 分钟, 已供电分钟) {
       if(!plan.boundaries.some(b=>b.checkpoint&&b.time===time)&&!(observeLocation&&time>=plan.baseTime&&time<=plan.endTime))return {ok:false,code:'TARGET_NOT_CERTIFIED',completeSnapshot:false};
       if(disposed||typeof isCurrent!=='function'||!isCurrent())return {ok:false,code:'STALE_REQUEST',completeSnapshot:false};
       const state=clone(plan.base),events=plan.events.filter(e=>e.time<=time),eventCursor=[];冷记录请求=null;
+      签名剧情选路(state);
+      const 有赶路 = 本轮有剧情赶路(state, plan, isCurrent);
+      if (coldInheritedWalkingJump(state) && !plan.events.some(e => coldJumpWrite(e.entry.路径))) {
+        重置跳跃(state.顶层.跳跃时间);
+        清跳跃终态(state.顶层._派生);
+      }
       const providerVerdict=providerJournal?.forPlan(plan);
       if(providerJournal&&!providerVerdict?.ok)return {ok:false,code:providerVerdict?.code||'PROVIDER_BINDING_MISMATCH',completeSnapshot:false};
       const providerEvents=(providerVerdict?.events||[]).filter(e=>e.time<=time),providerCursor=[],executionLog=[];
       const apply=(e,data=state)=>{应用叙事输入(data,e,plan,isCurrent);eventCursor.push(e.id);};
-      for(const e of events.filter(e=>e.time>plan.baseTime&&e.entry.路径.length===3&&e.entry.路径.join('.')==='顶层.地图系统.移动状态'&&e.entry.值===null))应用叙事输入(state,e,plan,isCurrent,true);
       for(const e of events.filter(e=>e.time===plan.baseTime)){apply(e);executionLog.push({kind:'input',id:e.id,time:plan.baseTime,path:clone(e.entry.路径)});if(Number(state.主角.健康)<=0||state.主角.生命状态!=='存活')return initialDeath(state,plan,eventCursor,providerCursor,executionLog);}
       for(const e of providerEvents.filter(e=>e.time===plan.baseTime)){applyProvider(state,e);providerCursor.push(e.id);executionLog.push({kind:'provider',id:e.id,time:plan.baseTime,provider:e.provider});if(Number(state.主角.健康)<=0||state.主角.生命状态!=='存活')return initialDeath(state,plan,eventCursor,providerCursor,executionLog);}
       if(state.顶层?.跳跃时间?.跳跃状态==='请求中')return {ok:false,code:'JUMP_HORIZON_DRIVER_MISSING',completeSnapshot:false};
+      const 长时作息 = minutesBetween(plan.endTime, plan.baseTime) * 60000 >= 长时作息起算毫秒;
+      const 整轮睡眠 = 睡眠归时(时间基准ms(plan.baseTime), 时间基准ms(plan.endTime), state.顶层._派生?.本轮睡眠, !有赶路, hasTag(state.顶层.行动标签, '睡眠'));
+      const 分笔饮食 = 签名长时分笔饮食(state, plan, 整轮睡眠).filter(e=>e.time<=time);
       let cursor=plan.baseTime;
       const live=data=>data.主角?.生命状态==='存活'&&Number(data.主角?.健康)>0;
+      const stanceRound = 建签名架势轮(plan), pollutionWindow = 签名污染区间(plan);
+      let 本轮有火 = 有燃篝火(plan.base.顶层);
+      const 长时补给 = minutesBetween(plan.endTime, plan.baseTime) >= 24 * 60 ? {} : null;
       冷取样驱动=async(data,context,variables,target)=>{
         冷记录请求.acceptedEventCursor=clone(eventCursor);
-        settlePointStance(data,plan.base,events.filter(e=>e.time===plan.baseTime),0,executionLog,plan.baseTime);
+        settlePointStance(data,events.filter(e=>e.time===plan.baseTime),executionLog,plan.baseTime,plan,stanceRound);
         const move=async()=>{const result=await 路径移动结算(data,target,variables);if(result?.取消||result?.待重试)throw Error('MOVE_TRANSACTION_UNRESOLVED');};
         await move();
         if(data.顶层.跳跃时间?.跳跃状态==='请求中')throw Error('JUMP_HORIZON_DRIVER_MISSING');
-        灾殃技能波及结算(data,context.旧数据);处理即时请求(data,context);
+        灾殃技能波及结算(data,context.旧数据,时间基准ms(cursor));处理即时请求(data,context,time <= cursor);
         if(!live(data))stopDeath(data,'BOUNDARY_DEATH',cursor,eventCursor,providerCursor,executionLog);
-        const points=[...new Set([...events.filter(e=>e.time>cursor).map(e=>e.time),...providerEvents.filter(e=>e.time>cursor).map(e=>e.time),time])].sort();
+        const points=[...new Set([...events.filter(e=>e.time>cursor).map(e=>e.time),...providerEvents.filter(e=>e.time>cursor).map(e=>e.time),...分笔饮食.map(e=>e.time),...(cursor<空气传播时刻&&time>=空气传播时刻?[空气传播时刻]:[]),time])].sort();
         for(const point of points){
-          const beforePoint=clone(data),elapsed=minutesBetween(point,cursor);
+          if(cursor===空气传播时刻) 同步环境感染度(data.顶层);
+          const elapsed=minutesBetween(point,cursor);
           if(point>cursor){
-            data.顶层.时间=point;路径推进结算(data);
-            结算(data,minutesBetween(point,cursor),hasTag(data.顶层.行动标签,'睡眠'),false,context);
-            executionLog.push({kind:'continuous',from:cursor,to:point,minutes:minutesBetween(point,cursor),sleep:hasTag(data.顶层.行动标签,'睡眠'),jump:false});
+            data.顶层.时间=point;
+
+            本轮有火 ||= 有燃篝火(data.顶层);
+            普通时间结算(data, cursor, elapsed, data.顶层._派生?.本轮睡眠, { ...context, 长时补给, 长时作息, 整轮睡眠, 正在赶路: 有赶路 },
+              (state, minutes, sleep, jump, event, start, options) => {
+                结算(state, minutes, sleep, jump, event, start || cursor, {
+                  ...options, 时间前态: null, 轮首有火: 本轮有火,
+                  污染后态: 生效污染区间(pollutionWindow, cursor, point),
+                });
+                const end = state.顶层.时间;
+                executionLog.push({kind:'continuous',from:start,to:end,minutes,sleep,jump});
+                state.顶层._上次结算时间=end;
+                if(!live(state))stopDeath(state,'CONTINUOUS_DEATH',灰缕症转化时刻(state,start||cursor,end)??end,eventCursor,providerCursor,executionLog);
+              });
             data.顶层._上次结算时间=point;cursor=point;
             if(!live(data))stopDeath(data,'CONTINUOUS_DEATH',point,eventCursor,providerCursor,executionLog);
           }
@@ -25185,21 +27617,29 @@ function 结算手机(数据, 分钟, 已供电分钟) {
             冷记录请求.acceptedEventCursor=clone(eventCursor);
             executionLog.push({kind:'input',id:e.id,time:point,path:clone(e.entry.路径)});
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
-            感染初始化全(data,data.顶层,感染度门槛(data.顶层));疾病初始化全(data,data.顶层?.成就系统?.成就库);
-            补铸卡片身份(data,before);背包去重整理(data.主角,data);背包零数量清理(data.主角);
-            同步环境感染度(data.顶层);灾殃技能波及结算(data,before);
-            if(e.entry.路径.join('.')==='顶层._派生.移动请求')await move();
+            感染初始化全(data,data.顶层,before);疾病初始化全(data,data.顶层?.成就系统?.成就库,before,plan.base);
+            if(e.entry.路径.includes('背包') || e.entry.路径.includes('角色背包')) 本轮食水扣量(before, data, 签名饮食列表(plan), 签名食水扣量);
+            补铸卡片身份(data,before);背包去重整理(data.主角,data);背包零数量清理(data.主角);整理同行背包(data);
+            同步环境感染度(data.顶层,false,e.entry.路径.join('.')==='顶层.环境感染度');灾殃技能波及结算(data,before,时间基准ms(point),时间基准ms(plan.baseTime));
+            if(e.entry.路径.join('.')==='顶层._派生.移动请求' && !coldStoryMovementReport(e.entry.值))await move();
             if(data.顶层.跳跃时间?.跳跃状态==='请求中')throw Error('JUMP_HORIZON_DRIVER_MISSING');
-            处理即时请求(data,{有事件:true,旧数据:before});
+            处理即时请求(data,{有事件:true,已扣食水:签名食水扣量,旧数据:before,叙事制作输入:[e.entry]});
+            结算本点冲击(data, e, executionLog, stanceRound);
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
+          }
+          for(const e of 分笔饮食.filter(e=>e.time===point)){
+            if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
+            结算签名餐点(data,e,plan.base);
           }
           for(const e of providerEvents.filter(e=>e.time===point&&e.time>plan.baseTime)){
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
             applyProvider(data,e);providerCursor.push(e.id);executionLog.push({kind:'provider',id:e.id,time:point,provider:e.provider});
             if(!live(data))stopDeath(data,'BOUNDARY_DEATH',point,eventCursor,providerCursor,executionLog);
           }
-          settlePointStance(data,beforePoint,events.filter(e=>e.time===point&&e.time>plan.baseTime),elapsed,executionLog,point);
+          settlePointStance(data,events.filter(e=>e.time===point&&e.time>plan.baseTime),executionLog,point,plan,stanceRound);
         }
+        关闭签名行军本段(data.顶层);
+        delete data.顶层._派生.本轮睡眠;
       };
       let result;
       try {result=await this.registeredPipeline(validation,state,plan.base,isCurrent);}

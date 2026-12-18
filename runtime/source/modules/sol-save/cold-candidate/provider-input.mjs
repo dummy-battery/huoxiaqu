@@ -854,6 +854,7 @@ export function installSTProviderDispatch({owner,getContext,onFirst,onLast,resol
     let resolve,resolveTerminal;const completion=new Promise(r=>{resolve=r;}),terminalCompletion=new Promise(r=>{resolveTerminal=r;});
     const context=getContext(),sourceContext=Object.freeze({chat:context.chat,metadata:context.chatMetadata,chatId:context.getCurrentChatId(),index,message:context.chat[index],swipeId:context.chat[index].swipe_id??0});
     active={sourceContext,requestId:options.binding.requestId,adapter,early:early?.early,earlyHandle:early?.handle,registration,options,required:new Set(required),tailed:new Set(),completion,resolve,terminalCompletion,resolveTerminal,scheduled:false};
+    releaseDispatchSessions();
     sessions.set(active.requestId,active);return active;
   };
   const recoverTerminalFailure=async(session,failure)=>{
@@ -884,6 +885,10 @@ export function installSTProviderDispatch({owner,getContext,onFirst,onLast,resol
     }catch(error){const failed=await recoverTerminalFailure(session,{ok:false,code:String(error.message)});try{session.early.retire();}finally{session.resolve(failed);session.resolveTerminal(failed);}}});
   };
   const queues={mvu:[],message:[]};
+  function releaseDispatchSessions(){
+    sessions.clear();
+    for(const queue of Object.values(queues))for(const {span} of queue.splice(0))span.resolve({ok:false,code:'ST_DISPATCH_SUPERSEDED'});
+  }
   const passiveCurrent = (key) => {
     const passive = passiveUserClones.get(key), ctx = getContext();
     return !!passive && passive.current() && ctx.chat[passive.index] === passive.message
@@ -893,7 +898,8 @@ export function installSTProviderDispatch({owner,getContext,onFirst,onLast,resol
   const before=kind=>(...args)=>{
     let session,span;
     try{
-      const ctx=getContext(),key=kind==='message'?ctx.chat[args[0]]:args[0];
+      const ctx=getContext();if(!ctx.chatMetadata?.deathReturnLedger)return;
+      const key=kind==='message'?ctx.chat[args[0]]:args[0];
       if(kind==='message'&&['quiet','impersonate'].includes(args[1]))return;
       if(kind==='mvu'&&passiveCurrent(key))return;
       const index=kind==='mvu'&&active?.early?.resolveClone(key)!=null?active.early.resolveClone(key):ctx.chat.findIndex(m=>kind==='message'?m===key:m.variables?.[m.swipe_id??0]===key);
@@ -911,7 +917,7 @@ export function installSTProviderDispatch({owner,getContext,onFirst,onLast,resol
   };
   const tail=kind=>((...args)=>{
     if(kind==='message'&&['quiet','impersonate'].includes(args[1]))return;
-    if(kind==='message'&&getContext().chat[args[0]]!==queues[kind][0]?.span.key)return;
+    if((kind==='message'?getContext().chat[args[0]]:args[0])!==queues[kind][0]?.span.key)return;
     const item=queues[kind].shift();if(!item)return;
     const {session,span}=item;
     try{
@@ -1169,9 +1175,12 @@ export function installSTProviderDispatch({owner,getContext,onFirst,onLast,resol
         const state=endpoint?.preparedState??endpoint?.state,shadow=schema?.readShadow();
         const dead=endpoint?.kind==='death-truncation';
         const deathGate=dead?cold?.verifyDeathTruncation(endpoint):null;
-        const endpointTime=dead?endpoint.time:actual?.plan.endTime;
+        const endpointTime=endpoint?.time;
+        const endpointWithinPlan=endpointTime===actual?.plan.endTime||(
+          endpoint?.jumpConsumption?.kind==='jump-consumed-intent-target'&&endpoint.jumpConsumption.targetTime===endpointTime
+          &&endpointTime>=actual?.plan.baseTime&&endpointTime<actual?.plan.endTime);
         const endpointCertified=dead?endpoint.endpointProduced===false&&deathGate?.confirmed===true&&deathGate.alive===false&&deathGate.time===endpointTime
-          :endpoint?.endpointProduced===true&&cold?.verifyProducerProof(endpoint.producerProof,actual?.plan,state,endpoint.protocolReceipt)?.ok===true;
+          :endpointWithinPlan&&endpoint?.endpointProduced===true&&cold?.verifyProducerProof(endpoint.producerProof,actual?.plan,state,endpoint.protocolReceipt)?.ok===true;
         if(!inspected?.mvuDone||inspected.requestId!==requestId||terminal.requestId!==requestId||!terminal.isCurrent()||!timed.verifyCaptureProof(timed.readCaptureProof(requestId))||
           !actual?.ok||canonical(actual.plan)!==canonical(validation?.plan)||!owner.verifyInputBaselineReceipt(actual.inputBaselineReceipt,actual.plan)||
           !shadow?.stat_data||!endpointCertified||!state||state.顶层?.时间!==endpointTime)throw Error('REAL_TIMED_ENDPOINT_PROOF_REQUIRED');
@@ -1186,6 +1195,6 @@ export function installSTProviderDispatch({owner,getContext,onFirst,onLast,resol
     },
     waitFor(requestId){const session=sessions.get(requestId);if(!session)throw Error('ST_DISPATCH_REQUEST_NOT_STARTED');return session.completion;},
     waitForTerminal(requestId){const session=sessions.get(requestId);if(!session)throw Error('ST_DISPATCH_REQUEST_NOT_STARTED');return session.terminalCompletion;},
-    dispose(){failedNativeSession=null;for(const stop of stops)stop?.stop?.();active?.adapter?.retire();active?.early?.retire();failSession(active,{ok:false,code:'ST_DISPATCH_RETIRED'});}
+    dispose(){failedNativeSession=null;for(const stop of stops)stop?.stop?.();active?.adapter?.retire();active?.early?.retire();failSession(active,{ok:false,code:'ST_DISPATCH_RETIRED'});releaseDispatchSessions();active=null;}
   });return publicWiring;
 }

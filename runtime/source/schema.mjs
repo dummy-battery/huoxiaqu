@@ -1,4 +1,7 @@
 import { z } from '../vendor/zod.mjs';
+import { CHECKPOINT_CAPACITY } from './modules/sol-ledger/checkpoint-queue.mjs';
+const 联合入口有效 = globalThis.window?.[Symbol.for('huoxiaqu.runtime-frame-current.v1')];
+if (联合入口有效 && !联合入口有效()) throw Error('CARD_RUNTIME_RETIRED');
 // 内联 mvu_zod.js（StageDog/tavern_resource util/mvu_zod 副本）：官方 CDN 版把任一 _ 前缀路径段判为只读
 // ============================================================
 // 热重载安全：同一页面内本脚本被替换/重复导入（含双份脚本树）时，旧实例退场，不留双份监听与残留
@@ -56,8 +59,9 @@ let 本脚本已销毁 = false;
 let 结构已注册 = false; // registerMvuSchema 是否已由本实例注册（让位/销毁时置回 false，供常驻巡检重注册）
 const 结构监听 = [];
 function 监听结构(事件, 回调) {
-    eventOn(事件, 回调);
-    结构监听.push({ 事件, 回调 });
+    const 本卡回调 = (...参数) => { if (脚本在任()) return 回调(...参数); };
+    eventOn(事件, 本卡回调);
+    结构监听.push({ 事件, 回调: 本卡回调 });
 }
 function 清理结构监听() {
     while (结构监听.length) {
@@ -85,7 +89,21 @@ catch (e) {
 } }
 // 在任判定（fail-closed）：自己是候选表里最后一个「未销毁」的候选才算在任；查不到自己 → 不在任。
 // 已销毁的实例永不复位（其 pagehide 之后恒为 false，迟到心跳/异步续体同样拿不到资格）。
+const 本卡仍在前台 = (() => {
+  const 上下文 = () => window.top?.SillyTavern?.getContext?.();
+  const 初始 = 上下文();
+  const 编号 = 初始?.characterId, 头像 = 初始?.characters?.[编号]?.avatar, 群组 = 初始?.groupId ?? null;
+  return () => {
+    try {
+      const 当前 = 上下文();
+      if (!当前 || (当前.groupId ?? null) !== 群组) return false;
+      return 头像 ? 当前.characters?.[当前.characterId]?.avatar === 头像 : 当前.characterId === 编号;
+    } catch { return false; }
+  };
+})();
 function 脚本在任() {
+  if (联合入口有效 && !联合入口有效()) return false;
+  if (!本卡仍在前台()) return false;
     if (本脚本已销毁)
         return false;
     try {
@@ -162,7 +180,8 @@ try {
 }
 catch (e) { /* 忽略 */ }
 // ===== 共享枚举常量 =====
-const 部位枚举 = z.enum(['头', '胸', '心肺', '腹', '腹部内脏', '左上臂', '右上臂', '左下臂', '右下臂', '左大腿', '右大腿', '左小腿', '右小腿', '全身']).catch('全身');
+const 严格部位枚举 = z.enum(['头', '胸', '心肺', '腹', '腹部内脏', '左上臂', '右上臂', '左下臂', '右下臂', '左大腿', '右大腿', '左小腿', '右小腿', '全身']);
+const 部位枚举 = 严格部位枚举.catch('全身');
 const 生命状态枚举 = z.enum(['存活', '死亡', '感染转化']).catch('存活');
 const 羁绊枚举 = z.enum(['冰点戒备', '浅层契约', '稳态可靠', '深厚战友', '绝对托付']).catch('冰点戒备');
 const 体力枚举 = z.enum(['体能充沛', '轻度疲劳', '中度疲劳', '严重疲劳', '力竭']).catch('体能充沛');
@@ -180,6 +199,23 @@ const 环境条目结构Schema = z.object({ 名称: z.string().trim().min(1), _�
             ctx.addIssue({ code: 'custom', message: '重复属性：' + key });
         seen.add(key);
     } }) });
+function 清理环境申报(rows) {
+    return rows.flatMap(row => {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || !Array.isArray(row.属性)) return [];
+        const seen = new Set();
+        const 属性 = row.属性.flatMap(raw => {
+            const parsed = 环境有值属性Schema.safeParse(raw);
+            if (!parsed.success) return [];
+            const value = parsed.data;
+            const key = typeof value === 'string' ? value : Object.keys(value)[0];
+            if (seen.has(key)) return [];
+            seen.add(key);
+            return [value];
+        });
+        const parsed = 环境条目结构Schema.safeParse({ ...row, 属性 });
+        return parsed.success ? [parsed.data] : [];
+    });
+}
 const 附加环境结构Schema = z.preprocess(v => { if (v == null || !Array.isArray(v))
     return []; for (const x of v)
     if (!x || typeof x !== 'object' || Array.isArray(x))
@@ -190,6 +226,9 @@ const 固定设施数组Schema = z.array(设施结构Schema).superRefine((xs, ct
     ctx.addIssue({ code: 'custom', message: '重复设施需求' }); }).prefault([]);
 function 保护环境因素归属(value, current) {
   const old = Array.isArray(current) ? current : [];
+  const cleaned = 清理环境申报(value);
+  if (value.length && !cleaned.length) return { 值: old, 有拦: true };
+  value = cleaned;
   const owned = old.filter(row => row?._来源 === '篝火');
   const stable = value => value && typeof value === 'object' ? (Array.isArray(value) ? value.map(stable) : Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])]))) : value;
   const signature = row => {
@@ -364,7 +403,7 @@ function 建疾病Schema(部位结构 = 部位枚举) {
         危急度: z.preprocess(v => { const n = typeof v === 'boolean' ? null : 取首个数字(v); return n !== null && n >= 1 && n <= 10 ? n : null; }, z.number().min(1).max(10).nullable().prefault(null)), // 新病伤必须申报；历史缺失保持未知，供后续补正，不伪造最重级别
         获得方式: z.enum(['免疫力低下致病因', '外部致病因']).catch('免疫力低下致病因'),
         部位: 部位结构,
-        状态: z.enum(['未治愈', '治愈中']).catch('未治愈'),
+        状态: z.enum(['未治愈', '治愈中', '抑制中']).catch('未治愈'),
         治愈方式: z.enum(['药物治疗', '自然自愈']).catch('药物治疗'),
         治愈剩余时间: z.coerce.number().prefault(0),
         自然自愈计时: z.boolean().prefault(false), // 冷代码自建疾病：保持未治愈并持续恶化，倒计时归零后自动清理
@@ -378,6 +417,11 @@ function 建疾病Schema(部位结构 = 部位枚举) {
         })
             .nullable()
             .prefault(null),
+        病情恶化明细: z.object({
+          间隔分钟: 宽松数(0).refine(n => n > 0),
+          每次降低危急度: 宽松数(0).refine(n => Number.isSafeInteger(n) && n > 0),
+        }).nullable().optional().catch(null),
+        _病情恶化累加: z.number().nonnegative().optional().catch(undefined),
         状态栏提示: z.string().prefault(''),
         _恶化累加: z.coerce.number().prefault(0), // 冷代码疾病恶化累计时钟（_ 开头 AI 只读）
     }))
@@ -388,7 +432,8 @@ const 感染倒计时Schema = z
     .object({
     是否感染: z.boolean().prefault(false),
     感染时间: z.string().prefault(''),
-    剩余分钟: 宽松数().prefault(null), // ★缺省保持 null（不得伪造 0：冷代码会把 0 当「倒计时归零」→ 当场感染转化）
+    感染来源: z.enum(['创伤', '空气暴露']).nullable().catch(null).prefault(null),
+    受伤部位: 严格部位枚举.nullable().catch(null).prefault(null),
     健康已扣除: z.coerce.number().prefault(0),
     治愈窗口剩余: z.coerce.number().prefault(0),
     是否可救治: z.boolean().prefault(true),
@@ -614,6 +659,7 @@ const 物品对象Schema = z
         食物保质期: z.string().prefault(''),
         食物水分: 宽松数(0), // 可为负：干燥/高盐食物食用即额外消耗水分
         食物热量: 宽松数(0),
+        剩余成数: z.coerce.number().int().min(1).max(9).optional().catch(undefined),
     })
         .nullable()
         .prefault(null),
@@ -638,7 +684,7 @@ const 物品对象Schema = z
         .prefault(null),
     口罩专属: z
         .object({
-        暴露防护等级: z.enum(['中暴露', '低暴露', '无暴露']).catch('中暴露'),
+        暴露防护等级: z.enum(['高暴露', '中暴露', '低暴露', '无暴露']).catch('中暴露'),
         口罩可用总时长: z.coerce.number().prefault(480), // 满耐久统一 480 分钟（8 小时），生成时无需另设
         口罩可用剩余时长: z.union([z.null(), z.coerce.number()]).prefault(480), // 满耐久时 480；佩戴按脚本结算扣减，耗尽置 null（前端显示「已耗尽」）；不能只写 z.coerce.number()——它会把 null 强制转 0
     })
@@ -713,6 +759,7 @@ const 物品对象Schema = z
         总时间: 宽松数(0), // 分钟（解析助手按生产规则耗时基准填写）
         已用时间: z.coerce.number().prefault(0),
         所需工具: z.array(z.string()).prefault([]), // 任一持有即可（背包/装备中匹配物品名）；可省略——冷代码按材料/目标内置规则推断并读取持有工具列表校验
+        工具对应: z.record(z.string(), z.string()).optional(),
         所需环境: 固定环境属性数组Schema,
 所需设施: 固定设施数组Schema, // 开放字符串（光照|水边|火边…）；冷代码机械判定 光/水/火，其他=叙事条件
         是否在制作: z.boolean().prefault(true), // 正在制作状态：状态栏/制作请求可标记；同一时间仅一个半成品可在制作（多个时拒绝标记）
@@ -786,6 +833,7 @@ const 操作序号 = z.preprocess((v) => {
 const 目击物品Schema = z
     .array(z.object({
     物品名: z.string(),
+    实例ID: z.string().optional().catch(undefined),
     数量: 目击件数,
     外观与状态: z.string().prefault(''),
     得知场景: z.string().prefault(''),
@@ -877,22 +925,25 @@ const 目击视图Schema = z
 // ===== 顶层系统变量 =====
 // ===== 同轮完整顺序：13 类请求 schema 抽取为具名定义，供旧单槽与新序列共用同一份定义 =====
 const 定义_生火请求 = z.object({
+    熄灭: z.literal(true).optional(),
     生火物: z.string().nullable().prefault(null), // 点火用生火物物品名（火柴/打火机/打火石/引火绒）；每次制作火堆必填（固定消耗，见生火物专属）；已有篝火在燃时添柴可省略
     燃料: z.array(z.object({ 物品名: z.string(), 数量: 宽松数(1) })).prefault([]), // 投入燃料（物品名+数量），冷代码按燃料可燃烧时间加算总燃烧时间并扣除物品
 });
 const 定义_装备请求 = z.object({
     操作: z.preprocess((v) => { const t = String(v == null ? '' : v).trim(); if (['装备', '穿上', '戴上', '佩戴', '装'].includes(t))
         return '装备'; if (['卸下', '脱下', '取下', '摘下', '卸'].includes(t))
-        return '卸下'; return v; }, z.enum(['装备', '卸下', '未知']).catch('未知')), // 未知值走冷代码"未知操作"失败出口，绝不默认装备
+        return '卸下'; return v; }, z.enum(['装备', '卸下', '口罩失效', '未知']).catch('未知')), // 未知值走冷代码"未知操作"失败出口，绝不默认装备
     物品名: z.coerce.string().prefault(''),
     槽位: z.string().nullable().prefault(null), // 服装槽位名（帽子|内衬|外套|手套|裤子|袜子|鞋子）或"装备"；省略时按物品.装备槽位
     序号: 宽松数(), // 状态栏可写：背包物品栏下标（0 起），同名不同成色/质量可精确装备该件；省略=按名取第一条（旧协议）
+    目标角色: z.string().nullable().optional(),
     实例ID: 引用实例ID, // 点选引用（模型可写，逐字回抄）：带 ID 时以 ID 为第一判据，无命中/重复命中皆明确失败、不降级按名/序号
 });
 const 定义_饮食请求 = z.object({
     操作: z.enum(['食用', '饮水']).catch('食用'),
     物品名: z.coerce.string().prefault(''), // 场外进食语义"无物品"：允许空名（冷代码回落 场外食物/水源），不因漏写物品名拒整条
     数量: 宽松数(1),
+    持有者: z.coerce.string().nullish(),
     目标角色: z.coerce.string().nullable().prefault(null), // 同伴进食/饮水：填写 角色.重要角色 中的角色名；冷代码从该角色 角色背包 扣除并补 角色能量/角色水分（主角进食省略）
     来源: z.coerce.string().prefault('背包').transform(v => (/环境|野外|外界|场外|場外|户外|露天|室外|自然/.test(String(v)) ? '环境' : '背包')), // 环境=不经背包的场外进食/饮水（河水|大锅饭|野果等），按 热量/水分 申报值结算，不扣物品
     实例ID: 引用实例ID, // 点选引用（模型可写，逐字回抄）
@@ -937,12 +988,18 @@ const 定义_储藏点请求 = z.object({
         .array(z.object({ 物品名: z.string(), 数量: z.coerce.number().prefault(1), 序号: 操作序号, 实例ID: 引用实例ID }))
         .prefault([]),
 });
-const 定义_赠予请求 = z.object({
-    同伴名: z.string(),
+const 定义_赠予请求 = z.preprocess(v => {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || !('同伴名' in v)) return v;
+  const { 同伴名, ...交接 } = v;
+  if (交接.交出方 != null || 交接.接收方 != null || typeof 同伴名 !== 'string') return 交接;
+  return { ...交接, 交出方: '主角', 接收方: 同伴名 };
+}, z.object({
+    交出方: z.string().optional(),
+    接收方: z.string().optional(),
     物品: z
         .array(z.object({ 物品名: z.string(), 数量: z.coerce.number().prefault(1), 序号: 操作序号, 实例ID: 引用实例ID }))
         .prefault([]),
-});
+}));
 const 定义_设备开关请求 = z.object({
     操作: z.preprocess((v) => { const t = String(v == null ? '' : v).trim(); if (['开启', '打开', '开', '启动'].includes(t))
         return '开启'; if (['关闭', '关', '关上', '停止'].includes(t))
@@ -952,7 +1009,18 @@ const 定义_设备开关请求 = z.object({
     实例ID: 引用实例ID, // 点选引用（模型可写，逐字回抄）
     电池名: z.string().nullable().prefault(null), // 换电池时：背包中电池物品名（电池剩余电量并入设备，设备旧电量丢弃、电池物品移除）
 });
+function 物品计算只读(路径, 数据, 已有值) {
+    const 专属位置 = 路径.findIndex((段, i) => i >= 2
+        && ['物品栏', '装备槽位', '服装槽位'].includes(路径[i - 2])
+        && ['制作专属', '电器专属', '电池专属', '充电宝专属'].includes(段));
+    if (专属位置 < 0) return false;
+    const 专属 = 路径[专属位置];
+    if (专属 === '制作专属') return true;
+    const 字段 = 专属 === '电器专属' ? '当前电量' : '剩余电量';
+    return 路径[专属位置 + 1] === 字段 && (已有值 !== undefined || _.has(数据, 路径));
+}
 const 定义_使用请求 = z.object({
+    用掉: z.boolean().optional(),
     物品名: z.coerce.string().prefault(''),
     数量: 宽松数(1),
     实例ID: 引用实例ID, // 点选引用（模型可写，逐字回抄）
@@ -971,20 +1039,23 @@ const 定义_制作请求 = z.object({
         return '取消'; return v; }, z.enum(['开始', '取消', '未知']).catch('未知')), // 未知值走冷代码"未知操作"失败出口，绝不默认开工（开工=扣材料）
     目标物品名: z.string(), // 完成后物品名；取消时匹配半成品
     材料: z
-        .array(z.object({ 物品名: z.string(), 数量: 宽松数(1) }))
+        .array(z.object({ 物品名: z.string(), 数量: 宽松数(1), 公斤: z.number().positive().optional(), 来源: z.enum(['背包', '环境']).optional().catch(undefined) }))
         .prefault([]),
     所需环境: 固定环境属性数组Schema,
 所需设施: 固定设施数组Schema, // null | '光照' | '水边'
     总时间: z.coerce.number().prefault(0), // 分钟（解析助手按生产规则耗时基准填写；取消分支可省略）
+    轮末剩余分钟: z.number().nonnegative().optional(),
     目标物品定义: z.record(z.string(), z.any()).prefault({}), // 完成后成品对象定义（物品类型/质量/专属等），半成品固化为 制作专属.目标物品定义
     所需工具: z.array(z.string()).prefault([]), // 可选：解析助手可按现实补充；缺省冷代码按材料/目标内置规则推断并读取持有工具列表校验
+    工具对应: z.record(z.string(), z.string()).optional(),
 });
 const 定义_制作标记请求 = z.object({
     物品名: z.string(),
     在制作: z.boolean(),
+    工具对应: z.record(z.string(), z.string()).optional(),
 });
 const 操作序列玩家标签 = { 生火请求: '生火', 装备请求: '装备', 饮食请求: '饮食', 充电请求: '充电', 丢弃请求: '丢弃', 拆分请求: '拆分', 储藏点请求: '储藏点', 赠予请求: '赠予', 设备开关请求: '设备', 使用请求: '使用', 洗澡请求: '洗澡', 制作请求: '制作', 制作标记请求: '制作' };
-// 受控拒绝态：结构校验失败时不抛错（不让整层 stat_data 更新作废）、也不静默当空操作，而是留下可解析的拒绝对象供冷代码明确拒绝
+// 无法读取的步骤保留原位置和原因；整段无法解析时沿用序列拒绝态。
 const 操作序列拒绝Schema = z.object({ 已拒绝: z.literal(true), 原因: z.array(z.string()).prefault([]), 原始项数: z.coerce.number().prefault(0) });
 const 操作序列项Schema = z.discriminatedUnion('操作类型', [
     z.object({ 操作类型: z.literal('生火请求'), 请求: 定义_生火请求 }),
@@ -1016,19 +1087,21 @@ function 规整操作序列(v) {
         catch (e) { }
         return { 已拒绝: true, 原因: ['整段不是合法 JSON'], 原始项数: 0 };
     }
-    if (!Array.isArray(v))
-        return { 已拒绝: true, 原因: ['不是步骤数组'], 原始项数: 0 };
-    const 因 = [];
-    v.forEach((步, i) => {
+    if (!Array.isArray(v)) {
+        const 已拒绝 = 操作序列拒绝Schema.safeParse(v);
+        return 已拒绝.success ? 已拒绝.data : { 已拒绝: true, 原因: ['不是步骤数组'], 原始项数: 0 };
+    }
+    return v.map((步, i) => {
+        const 已拒绝 = 操作序列拒绝Schema.safeParse(步);
+        if (已拒绝.success)
+            return 已拒绝.data;
+        const r = 操作序列项Schema.safeParse(步);
+        if (r.success)
+            return r.data;
         const 键 = (步 && typeof 步 === 'object') ? String(步.操作类型 ?? '').trim() : '';
         const 标 = 操作序列玩家标签[键] || '未知动作';
-        const r = 操作序列项Schema.safeParse(步);
-        if (!r.success)
-            因.push('第' + (i + 1) + '步「' + 标 + '」内容不完整或格式不符');
+        return { 已拒绝: true, 原因: ['第' + (i + 1) + '步「' + 标 + '」内容不完整或格式不符'], 原始项数: 1 };
     });
-    if (因.length)
-        return { 已拒绝: true, 原因: 因, 原始项数: v.length };
-    return v;
 }
 const 顶层Schema = z.object({
     行动标签: 宽松数组(z.union([z.string().regex(/^拉开距离\s*\d+\s*米$/), z.enum(['探索', '潜行', '奔跑', '战斗', '休息', '睡眠', '制作']).catch('探索')])), // 拉开距离X米：行动标签申报（脚本钳制≤20米/轮）；★带 .catch 的分支必须排在最后——catch 恒成功，排在前面的分支会成死代码、合法申报被静默改写
@@ -1041,8 +1114,8 @@ const 顶层Schema = z.object({
     地点: z.string().prefault(''),
     附加环境: 附加环境结构Schema,
     环境感染度: 环境感染度枚举.prefault('清朗'),
+    区域污染等级: 环境感染度枚举.optional(),
     环境音: z.enum(['无声', '微声', '可闻', '响亮']).catch('无声').prefault('可闻'),
-    关键标记: 宽松数组(z.string()),
     成就系统: z
         .object({
         成就库: z.record(z.string(), z.any()).prefault({}),
@@ -1142,13 +1215,14 @@ const 顶层Schema = z.object({
             };
             const base = seconds(p.baseTime), target = seconds(p.targetTime);
             return base !== null && target !== null && target - base === p.delaySeconds;
-        }, '随机排期须为已预抽20～24小时的实际plan').optional(),
+        }, '随机排期须为已预抽20～24小时的实际plan').nullable().optional(),
         是否触发回归: z.boolean().prefault(false),
-        最后写入检查点时间: z.string().nullable().prefault(null), // 存读档脚本：最近一次真写入新检查点的时间（存档弹窗判据；队列重整不改它）
+        最后写入检查点时间: z.string().nullable().prefault(null),
         回归中: z.boolean().prefault(false),
         每次回归精神消耗: z.coerce.number().prefault(5),
         当前激活存档下标: z.preprocess(v => { if (v === undefined)
-            return 0; const n = typeof v === 'number' ? v : (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null); return Number.isSafeInteger(n) && n >= 0 && n <= 2 ? n : null; }, z.number().nullable()),
+            return 0; const n = typeof v === 'number' ? v : (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null); return Number.isSafeInteger(n) && n >= 0 && n < CHECKPOINT_CAPACITY ? n : null; }, z.number().nullable()),
+        已回溯存档: z.array(z.number()).optional(),
         检查点队列: z
             .array(z
             .object({
@@ -1161,8 +1235,8 @@ const 顶层Schema = z.object({
         })
             .nullable()
             .prefault(null))
-            .length(3)
-            .prefault([null, null, null]),
+            .length(CHECKPOINT_CAPACITY)
+            .prefault(Array(CHECKPOINT_CAPACITY).fill(null)),
         连续死亡窗口截止时间: z.string().nullable().prefault(null),
         本次死亡记录: z
             .object({
@@ -1183,7 +1257,7 @@ const 顶层Schema = z.object({
         战斗中: 宽松布尔(false),
         潜行中: 宽松布尔(false),
         光源可用: 宽松布尔(false), // AI 维护：明亮环境/持可用光源为 true；冷代码只读派生，不永久改写（防止关灯后仍残留 true）
-        处于庇护所: 宽松布尔(false),
+        驻留条件: z.enum(['危险', '可歇脚', '可补给']).optional(),
         可安全长休: z.boolean().prefault(false),
     })
         .prefault({}),
@@ -1449,7 +1523,6 @@ const 顶层Schema = z.object({
         $剧情通知: z.object({
             战斗冲击结算: z.object({ 聊天: z.string(), 线: z.number().int().min(1), 楼: z.number().int().min(0), 页: z.number().int().min(0), 正文: z.string() }).nullable().prefault(null),
             序号: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).prefault(0),
-            旧提示: z.array(z.string()).prefault([]),
             生产序号: z.record(z.string(), z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)).prefault({}),
             事件: z.array(z.object({ 身份: z.string(), 类型: z.string(), 正文: z.string(), 聊天: z.string(),
                 线: z.number().int().min(1).nullable(), 源楼: z.number().int().min(-1), 源页: z.number().int().min(-1),
@@ -1484,7 +1557,6 @@ const 顶层Schema = z.object({
                 周期: z.string().prefault(''),
             }).prefault({}),
         }).prefault({}),
-        剧情机制提示: z.string().prefault(''),
         // 手机生成提交次序的待提交账本（脚本区只读：不在 派生可写 白名单内）——写者＝_小手机 落盘应用；
         // 消费者＝对账待提交（同楼同身份幂等重放）；清理者＝清待提交账本（同请求身份、只清该叶）。最多一笔，不含旧日志/上下文/凭据。
         手机账本待提交: z
@@ -1679,19 +1751,22 @@ const 顶层Schema = z.object({
         限制因素: z.array(z.any()).prefault([]),
         最小限制因素: z.string().prefault(''),
         跳跃打断原因: z.string().nullable().prefault(null),
-        跳跃食用过期食物: z.boolean().prefault(false),
         预计消耗能量: z.coerce.number().prefault(0),
         预计消耗水分: z.coerce.number().prefault(0),
         预计消耗食物量: z.coerce.number().prefault(0),
         预计睡眠时间: z.coerce.number().prefault(0),
-        跳跃继续消磨: 宽松布尔(false), // AI 可写：安全界限提醒后选择继续消磨
         暴露等级: z.string().prefault('高暴露'),
         暴露超时: z.boolean().prefault(false),
         战斗中: 宽松布尔(false),
         潜行中: 宽松布尔(false),
         可安全长休: z.boolean().prefault(false),
         环境音基准: z.string().prefault(''),
-        跳跃稳定水源: 宽松布尔(false), // 跳跃自动进食优先级1：叙事中存在稳定食物水源来源（AI 可写）
+        跳跃补给: z.strictObject({
+          食物分钟: z.number().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          饮水分钟: z.number().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+        }).optional(),
+        同行睡眠分钟: z.record(z.string(), z.coerce.number().finite().nonnegative()).optional(),
+      本轮睡眠: z.strictObject({ 开始: z.string().optional(), 结束: z.string().optional(), 保持清醒: z.boolean().optional() }).optional(),
         长休结果: z.string().prefault(''), // 存读档脚本写入（瞬态）：长休尝试的成功/失败回执（成功…｜未完成（原因））；状态栏按 结果回执ID 去重提示，主叙事按 结果提示行 衔接正文
         决战重围待触发: z.boolean().prefault(false), // 冷代码派生（瞬态）：决战中回归后距检查点满 10 小时置 true，AI 叙事消费后复位
         决战重围已消费: z.boolean().prefault(false), // 冷代码派生（瞬态）：决战重围待触发 已被 AI 消费的标记（防重复触发）
@@ -1699,7 +1774,7 @@ const 顶层Schema = z.object({
         回归标记楼层索引: z.preprocess(v => { const n = typeof v === 'number' ? v : (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null); return Number.isSafeInteger(n) && n >= 0 ? n : null; }, z.number().nullable()), // 存读档脚本写入：【存档点（过去）】系统楼层插入后的楼层索引（防重复结算守卫2 的锚点），解析助手不维护
         // 同轮完整顺序：AI 可写的步骤数组；缺省/空数组=沿用旧固定处理次序（旧单槽与序列共用同一批处理器）
         操作序列: z
-            .preprocess(规整操作序列, z.union([z.array(操作序列项Schema), 操作序列拒绝Schema]).prefault([])),
+            .preprocess(规整操作序列, z.union([z.array(z.union([操作序列项Schema, 操作序列拒绝Schema])), 操作序列拒绝Schema]).prefault([])),
         // 同轮完整顺序：脚本写入（AI 只读）——最近一笔已处理序列的逐步结果（覆盖式，不占用物品操作日志 8 条显示窗）
         // 同轮顺序：脚本写入（AI 只读）——最近一次请求的逐项事实（每项实际成功/失败与数量）
         逐项回执: z.array(z.object({ 请求键: z.string().prefault(''), 物品名: z.string().prefault(''), 数量: z.union([z.null(), z.coerce.number()]).prefault(null), 结果: z.string().prefault(''), 原因: z.string().prefault('') })).prefault([]),
@@ -1783,7 +1858,6 @@ const 顶层Schema = z.object({
             .nullable()
             .prefault(null), // 冷代码维护：已投入火堆的燃料（脱离背包、不可回收）；其重量仍计入负重（燃烧期间负重不变），火灭后随消耗释放
         篝火剩余分钟: z.coerce.number().prefault(0), // 冷代码维护：当前篝火剩余燃烧时间（分钟），归零自动移除附加环境"篝火"条目并清空火堆燃料
-        拉开距离上限: z.coerce.number().prefault(0), // 冷代码派生：一轮（10 秒）行动最多拉开 20 米（固定上限），供战斗申报与状态栏参考
         今日天气基准: z
             .object({
             日期: z.string(),
@@ -1831,16 +1905,8 @@ const 顶层Schema = z.object({
             .prefault(null), // 状态栏/解析助手标记（瞬态，冷代码不结算）：解析助手读取、叙事确认后转 储藏点请求 并清空待办
         储藏点请求: 定义_储藏点请求.nullable().prefault(null), // 解析助手可写（瞬态）：存入=主角背包物品移入 地图系统.储藏点[该点].物品栏（不占负重）；取回=移回背包（必须回到储藏点所在节点）
         储藏点结果: z.string().prefault(''), // 冷代码写入（瞬态）：成功|物品不存在|数量不足|数量非法|物品重复|已装备物品请先卸下|制作中物品不可存储|储藏点不存在|不在该储藏点|名称已存在于其他地点|储藏点已空|储藏点格式异常
-        赠予待办: z
-            .object({
-            同伴名: z.string(),
-            物品: z
-                .array(z.object({ 物品名: z.string(), 数量: z.coerce.number().prefault(1), 序号: 操作序号, 实例ID: 引用实例ID }))
-                .prefault([]),
-        })
-            .nullable()
-            .prefault(null), // 状态栏/解析助手标记（瞬态，冷代码不结算）：解析助手读取、叙事确认后转 赠予请求 并清空待办
-        赠予请求: 定义_赠予请求.nullable().prefault(null), // 解析助手可写（瞬态）：主角背包物品赠予 角色.重要角色[同伴名]，移入其 角色背包.物品栏
+        赠予待办: 定义_赠予请求.nullable().prefault(null), // 叙事确认后填写赠予请求并清空待办
+        赠予请求: 定义_赠予请求.nullable().prefault(null), // 解析助手可写（瞬态）：从交出方背包移至接收方背包
         赠予结果: z.string().prefault(''), // 冷代码写入（瞬态）：成功|同伴不存在|物品不存在|数量不足|数量非法|物品重复|已装备物品请先卸下|制作中物品不可赠予|目标背包格式异常
         // ===== 路径系统（冷代码派生，AI 只读；移动请求为 AI 可写瞬态） =====
         当前时段: z.enum(['上半天', '下半天', '晚上']).catch('上半天').prefault('上半天'), // 一天三段：06:00-12:00 / 12:00-18:00 / 18:00-次日06:00（冷代码按当前时间派生）
@@ -1863,6 +1929,7 @@ const 顶层Schema = z.object({
             .prefault(null), // 冷代码维护：地图系统.移动状态 的只读镜像（解析助手/叙事读取赶路状态；权威状态在 地图系统.移动状态）
         移动请求: z
             .object({
+            等效步行分钟: z.coerce.number().finite().nonnegative().nullish().catch(null),
             请求ID: z.string().prefault(''), 取消代次: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).prefault(0),
             路线ID: z.string().nullable().prefault(null), // 预定义路线ID；自由移动=null（冷代码/前端一致）
             终点节点ID: z.string().nullable().prefault(null), // 自由移动：终点节点（起点恒为当前节点；路线ID 置 null 时必填）
@@ -1891,6 +1958,7 @@ const 顶层Schema = z.object({
         // ===== 物品机制扩展（能源/效果/遮蔽/制作） =====
         设备开关请求: 定义_设备开关请求.nullable().prefault(null), // AI 可写（瞬态）：开启/关闭耗能设备、更换电池；冷代码结算后写 设备状态结果
         设备状态结果: z.string().prefault(''), // 冷代码写入（瞬态）：成功|物品不存在|不在装备槽|非耗能设备|开启中|未开启|非外接电池设备|无适配电池|电池电量耗尽
+        创伤救治请求: z.object({ 目标角色: z.string().trim().min(1), 部位: 严格部位枚举, 方式: z.enum(['截肢', '铜剂救治']) }).nullable().catch(null).prefault(null),
         使用请求: 定义_使用请求.nullable().prefault(null), // 解析助手可写（瞬态）：叙事确认后合并 使用待办 转本请求（状态栏只写 使用待办，禁止直接写——防与解析助手循环扣除）；冷代码扣数量/次数+追加效果+按部位判定治疗
         使用结果: z.string().prefault(''), // 冷代码写入（瞬态）：成功|成功（暂时抑制）|使用无效（无匹配疾病）|物品不存在|数量不足|无可生效效果；同伴用药（目标角色/药品持有者 非「主角」）在文末追加「目标：X／持有者：Y」归属
         洗澡请求: 定义_洗澡请求.nullable().prefault(null), // 解析助手可写（瞬态）：本轮叙事完成一次洗澡时申报；冷代码按冷却（12 小时）结算 健康 +2 并更新 最后洗澡时间，消费即置 null
@@ -2035,6 +2103,10 @@ const 顶层Schema = z.object({
             画面提示: z.string().nullable().prefault(null),
             请求时间: z.string().nullable().prefault(null),
             请求ID: z.string().nullable().prefault(null), // 每次拍照动作唯一（时间戳+随机）；小手机照片去重键依据
+            $快门: z.object({
+              时间: z.string(), 地点: z.string(), 天气: z.string(), 气温: z.number().optional(), 环境: z.array(z.string()),
+              是否持有手机: z.boolean().optional(), 是否开机: z.boolean().optional(),
+            }).optional(),
         }).nullable())
             .nullable()
             .prefault(null),
@@ -2080,46 +2152,6 @@ const 顶层Schema = z.object({
         }))
             .prefault([]), // 前端可写（瞬态）：通用编辑/删除请求；_小手机.js 消费后清空
         内容编辑回执: z.string().nullable().prefault(null), // 小手机写入（瞬态）：编辑/删除结算摘要，供前端提示
-        // ===== 移动路线情报（移动中每轮实时派发；未移动 null） =====
-        移动路线情报: z
-            .object({
-            路线名: z.string().prefault(''),
-            行军模式: z.enum(['常行军', '急行军']).catch('常行军').prefault('常行军'),
-            途经节点: z
-                .array(z.object({
-                节点ID: z.string(),
-                节点名: z.string(),
-                描述: z.string().optional(),
-                dm描述: z.string().optional(),
-                父节点情报: z
-                    .object({
-                    节点ID: z.string(),
-                    节点名: z.string(),
-                    描述: z.string().optional(),
-                    dm描述: z.string().optional(),
-                })
-                    .optional(),
-            }))
-                .prefault([]), // 沿途节点全量（名称/描述/dm描述/父级情报），供 AI 多轮叙事引用
-            各段时间: z.array(z.coerce.number()).prefault([]),
-            当前路段: z
-                .object({
-                起点ID: z.string(),
-                起点名: z.string(),
-                终点ID: z.string(),
-                终点名: z.string(),
-                时间: 宽松数(0),
-                风险: z.string().prefault(''),
-            })
-                .nullable()
-                .prefault(null), // 当前正在推进的路段（两端节点/时间/风险）
-            当前路段下标: z.coerce.number().prefault(-1),
-            已走分钟: z.coerce.number().prefault(0),
-            剩余分钟: z.coerce.number().prefault(0),
-            总时间: z.coerce.number().prefault(0),
-        })
-            .nullable()
-            .prefault(null),
         // ===== 点火记录（首次生火瞬间定格，添柴不覆盖；熄灭统一清空） =====
         点火时间: z.string().prefault(''),
         篝火地点: z.string().prefault(''),
@@ -2197,12 +2229,12 @@ const 角色Schema = z.object({
     重要角色: z
         .record(z.string().describe('角色名'), z.object({
         角色生命状态: 生命状态枚举.prefault('存活'),
-        角色能量: z.coerce.number().prefault(3000).transform(v => _.clamp(v, 0, 3000)),
-        角色水分: z.coerce.number().prefault(3000).transform(v => _.clamp(v, 0, 3000)),
-        角色健康: z.coerce.number().prefault(100).transform(v => _.clamp(v, 0, 100)),
+        角色能量: z.preprocess(v => v ?? undefined, z.coerce.number().prefault(3000)).transform(v => _.clamp(v, 0, 3000)),
+        角色水分: z.preprocess(v => v ?? undefined, z.coerce.number().prefault(3000)).transform(v => _.clamp(v, 0, 3000)),
+        角色健康: z.preprocess(v => v ?? undefined, z.coerce.number().prefault(100)).transform(v => _.clamp(v, 0, 100)),
         角色疾病: 疾病Schema,
         角色感染倒计时: 感染倒计时Schema,
-        角色精神: z.coerce.number().prefault(100).transform(v => _.clamp(v, 0, 100)),
+        角色精神: z.preprocess(v => v ?? undefined, z.coerce.number().prefault(100)).transform(v => _.clamp(v, 0, 100)),
         角色背包: 背包Schema,
         角色装备: 装备Schema,
         角色状态: 状态Schema,
@@ -2210,10 +2242,10 @@ const 角色Schema = z.object({
         角色体力: 体力枚举.prefault('体能充沛'),
         角色羁绊: 羁绊枚举.prefault('冰点戒备'),
         羁绊变更日志: 羁绊变更日志Schema,
-        角色心情: z.string().prefault(''),
+        角色心情: z.string().prefault('').transform(value => Array.from(value).slice(0, 30).join('')),
         生理周期: 生理周期Schema.nullable().prefault(null),
         角色目击物品: 目击物品Schema,
-        角色人设摘要: z.string().prefault(''),
+        角色人设摘要: z.preprocess(v => v ?? undefined, z.string().prefault('')),
         人物档案: 人物档案Schema.prefault({}), // 同行档案固定槽（开局预置/前端编辑填充；生成人设读取为权威源；前端只读；无性格字段）
         角色效果状态: 宽松数组(效果条目Schema), // [混合] AI 写入 + 冷代码计时/结算（重要角色资源）；旧字段 效果状态 由冷代码读取侧兜底兼容
         角色状态目击: 目击视图Schema, // v8.41 主角已知视图（未目击项=null/省略；字段整体缺失=旧快照兼容视为全可见）
@@ -2221,6 +2253,7 @@ const 角色Schema = z.object({
             .object({
             负重上限: z.coerce.number().prefault(20), // 角色基础负重；特殊已知加成由脚本保留
             负重: z.coerce.number().prefault(0),
+            健康累计缺失时长: z.object({ 能量为0: z.coerce.number().prefault(0), 水分为0: z.coerce.number().prefault(0), 精神为0: z.coerce.number().prefault(0) }).optional(),
             数值历史: z.array(历史条目Schema).prefault([]), // 冷代码 记史(…, 20, 角色) 滚动窗口：每对象最多 20 条
         })
             .prefault({}),
@@ -2229,7 +2262,7 @@ const 角色Schema = z.object({
     路人角色: z
         .record(z.string().describe('角色名'), z.object({
         角色生命状态: 生命状态枚举.prefault('存活'),
-        角色健康: z.coerce.number().prefault(100).transform(v => _.clamp(v, 0, 100)),
+        角色健康: z.preprocess(v => v ?? undefined, z.coerce.number().prefault(100)).transform(v => _.clamp(v, 0, 100)),
         角色疾病: 疾病Schema,
         角色背包: 背包Schema,
         角色装备: 装备Schema,
@@ -2319,7 +2352,7 @@ const 敌人Schema = z.object({
             躯干: z.array(z.string()).prefault([]),
             附肢: z.array(z.string()).prefault([]),
             核心: z.array(z.string()).prefault([]),
-            整体状态: z.enum(['完整', '受损', '重创', '濒死']).catch('完整').nullable().prefault(null),
+            整体状态: z.enum(['完整', '受损', '重创', '濒死', '已消灭']).catch('完整').nullable().prefault(null),
         })
             .prefault({}),
         敌人架势: z
@@ -2363,7 +2396,8 @@ const 敌人Schema = z.object({
         技能使用记录: z.record(z.string().describe('技能名'), z.string().prefault('')).prefault({}), // 转档时随 技能冷却 一并存档；60 秒内重新交战继承（时间不重置），超时/完全恢复清空
         完全恢复阈值: z.coerce.number().prefault(480),
         上次记录时间: z.string().prefault(''),
-        当前状态: z.enum(['活跃', '休眠', '恢复中']).catch('活跃').prefault('活跃'),
+        敌人名称: z.string().optional(),
+        当前状态: z.enum(['活跃', '休眠', '恢复中', '已消灭']).catch('活跃').prefault('活跃'),
     }))
         .prefault({}),
 }).prefault({});
@@ -2539,10 +2573,20 @@ function registerMvuSchema(输入) {
             variables = 定时桥('mvu-begin', { variables, commands }).variables;
         const schema = unwrapSchema();
         const 只读路径判定 = readMergedSchemaContract().isReadonlyPath;
-        const isReadonlyPath = path => 只读路径判定(path, variables.stat_data);
+        const isReadonlyPath = path => 只读路径判定(path, variables.stat_data, undefined, false);
+        const 写入只读 = (path, 现) => isReadonlyPath(path) || 物品计算只读(_.toPath(path), null, 现);
         let 定时规范化 = [];
         const notification_enabled = Boolean($('#mvu_notification_error').prop('checked'));
         const checkSchema = (data, command, should_toastr) => {
+            const 原污染 = variables.stat_data?.顶层?.环境感染度;
+            if (原污染 !== undefined && !['清朗', '灰霾', '暗雾', '瘴流'].includes(data?.顶层?.环境感染度) && data?.顶层) data.顶层.环境感染度 = 原污染;
+            const 原有环境 = variables.stat_data?.顶层?.附加环境;
+            const 提交环境 = data?.顶层?.附加环境;
+            if (Array.isArray(提交环境) && !_.isEqual(提交环境, 原有环境)) {
+                const 有效环境 = 清理环境申报(提交环境);
+                // 明确提交空表仍可清场。格式全错时保留此前有效环境。
+                data.顶层.附加环境 = 提交环境.length && !有效环境.length ? 原有环境 ?? [] : 有效环境;
+            }
             let error_message = '';
             try {
                 const result = schema.safeParse(data, { reportInput: true });
@@ -2569,12 +2613,12 @@ function registerMvuSchema(输入) {
          · 数组：逐元素剥离；现存元素里含只读叶（如 物品.充电宝专属._实例ID）时，要求模型的元素能与现存元素按
            「只读身份」一一对应，对不上就拒绝整条命令（绝不把实例 ID 按旧下标贴给另一件物品）。
          返回 { 值, 有拦 } 或 { 拒绝 }；拒绝＝整条命令不落盘、也不从 commands 里消费。 */
-        const 只读叶存在 = (值, path, 深) => {
+        const 只读叶存在 = (值, path, 深, 判定 = 写入只读) => {
             if (深 > 6 || !值 || typeof 值 !== 'object' || !Array.isArray(path))
                 return false;
             if (Array.isArray(值))
-                return 值.some((v, i) => 只读叶存在(v, path.concat(String(i)), 深 + 1));
-            return Object.keys(值).some(k => isReadonlyPath(path.concat(String(k))) || 只读叶存在(值[k], path.concat(String(k)), 深 + 1));
+                return 值.some((v, i) => 只读叶存在(v, path.concat(String(i)), 深 + 1, 判定));
+            return Object.keys(值).some(k => 判定(path.concat(String(k)), 值[k]) || 只读叶存在(值[k], path.concat(String(k)), 深 + 1, 判定));
         };
         const 只读身份 = (值, path, 深) => {
             if (!值 || typeof 值 !== 'object' || !Array.isArray(path) || 深 > 6)
@@ -2601,7 +2645,7 @@ function registerMvuSchema(输入) {
                 return;
             for (const k of Object.keys(现)) {
                 const 子路 = path.concat(String(k));
-                if (isReadonlyPath(子路)) {
+                if (写入只读(子路, 现[k])) {
                     目标[k] = 现[k];
                     continue;
                 }
@@ -2670,7 +2714,7 @@ function registerMvuSchema(输入) {
             // path 可能是字符串（set/insert 传的是 parsePath 结果，历史实现因此整块剥离从未生效）——统一归一为路径数组
             const 路 = Array.isArray(path) ? path : _.toPath(path);
             if (路[0] === '顶层' && 路.at(-1) === '附加环境' && Array.isArray(value)) return 保护环境因素归属(value, 现);
-            if (isReadonlyPath(路))
+            if (写入只读(路, 现))
                 return { 拒绝: '目标是脚本只读路径：' + 路.join('.') };
             const 现有只读 = 只读叶存在(现, 路, 0);
             // 非对象值（null/字符串/数值）覆盖「现存含只读后代的容器」＝等于清空脚本区：保留现值并告警（同级合法键照常处理）
@@ -2685,7 +2729,7 @@ function registerMvuSchema(输入) {
                 if (是物品数组 && (有重复物品ID(现数组) || 有重复物品ID(value))) {
                     return { 拒绝: '物品级实例ID重复，已拒绝整块写入：' + 路.join('.') };
                 }
-                const 需身份 = 现数组.some((v, i) => 只读叶存在(v, 路.concat(String(i)), 0));
+                const 需身份 = 现数组.some((v, i) => 只读叶存在(v, 路.concat(String(i)), 0, isReadonlyPath));
                 let 有拦 = false;
                 if (!需身份) {
                     const 新数组 = value.map((v, i) => {
@@ -2754,7 +2798,7 @@ function registerMvuSchema(输入) {
             let 有拦 = false;
             for (const k of Object.keys(value)) {
                 const 子路 = 路.concat(String(k));
-                if (isReadonlyPath(子路)) {
+                if (写入只读(子路, 现对象[k])) {
                     有拦 = true;
                     continue;
                 }
@@ -2779,11 +2823,10 @@ function registerMvuSchema(输入) {
                     if (_.isEqual(_.toPath(path), ['顶层', '地图系统', '移动状态']) && parseCommandValue(command.args[1]) === null) {
                         _.set(data, path, null); return checkSchema(data, command, true);
                     }
-                    if (isReadonlyPath(path)) {
-                        return null;
-                    }
+                    const 现值 = path ? _.get(data, path) : data;
+                    if (写入只读(path, 现值)) return null;
                     const 原值 = parseCommandValue(command.args[1]);
-                    const 保护 = 剥只读子键(path, 原值, path ? _.get(data, path) : data);
+                    const 保护 = 剥只读子键(path, 原值, 现值);
                     if (保护.拒绝) {
                         if (notification_enabled)
                             reportError('warn', 保护.拒绝, `发生变量更新错误, 可能需要重Roll: ${command.full_match}`);
@@ -2809,7 +2852,7 @@ function registerMvuSchema(输入) {
                 }
                 case 'add': {
                     const path = parsePath(command.args[0]);
-                    if (!path || isReadonlyPath(path)) {
+                    if (!path || 写入只读(path, _.get(data, path))) {
                         return null;
                     }
                     const old_value = _.get(data, path);
@@ -2921,11 +2964,14 @@ function registerMvuSchema(输入) {
                 case 'delete': {
                     const path = command.args.map(parsePath).join('.');
                     const path_array = _.toPath(path);
-                    if (isReadonlyPath(path_array)) {
+                    if (写入只读(path_array, _.get(data, path_array))) {
                         return null;
                     }
-                    // 删父容器会连带删掉脚本只读子树（如 物品.充电宝专属）：拒绝
-                    if (只读叶存在(_.get(data, path_array), path_array, 0)) {
+                    const [根, 敌类, 敌人ID] = path_array;
+                    const 战场离场 = path_array.length === 3 && 根 === '敌人'
+                        && ['人类敌人', '感染者敌人'].includes(敌类)
+                        && Object.hasOwn(data.敌人?.[敌类] ?? {}, 敌人ID);
+                    if (!战场离场 && 只读叶存在(_.get(data, path_array), path_array, 0)) {
                         if (notification_enabled)
                             reportError('warn', '删除会连带移除脚本只读字段，已拒绝：' + path, `发生变量更新错误, 可能需要重Roll: ${command.full_match}`);
                         return null;
@@ -2960,7 +3006,7 @@ function registerMvuSchema(输入) {
                 }
                 // 移动＝删除源路径再写目标：源含脚本只读子树时，删除会丢身份，整条移动拒绝
                 const 源路径数组 = _.toPath(from_path);
-                if (只读叶存在(_.get(data, 源路径数组), 源路径数组, 0)) {
+                if (写入只读(源路径数组, _.get(data, 源路径数组)) || 只读叶存在(_.get(data, 源路径数组), 源路径数组, 0)) {
                     if (notification_enabled) {
                         reportError('warn', '移动源含脚本只读字段，已拒绝整条移动：' + from_path, `发生变量更新错误，可能需要重Roll: ${command.full_match}`);
                     }
@@ -2991,8 +3037,12 @@ function registerMvuSchema(输入) {
                 variables.stat_data = { ...variables.stat_data, ...data };
                 consumed_indices.push(index);
                 if (定时中) {
+                    const 暂存 = 定时桥('mvu-write', { variables, before: 定时写前, command: 定时原命令, normalizationObservations: 定时规范化 });
+                    if (暂存?.discarded === true) {
+                        variables.stat_data = 定时写前;
+                        return;
+                    }
                     observeMergedPaths(定时写前, variables.stat_data, 'registered-mvu-write', 定时原命令);
-                    定时桥('mvu-write', { variables, before: 定时写前, command: 定时原命令, normalizationObservations: 定时规范化 });
                 }
             }
         });
@@ -3110,19 +3160,25 @@ const 注册巡检 = (typeof setInterval === 'function') ? setInterval(function 
 const 小手机脚本字段 = ['废土日志', '拍照相册', '求生指北', '同行档案', '天气预报', '成就列表'];
 // 解析助手实际写入的 _派生 字段白名单；其余 _派生 均为脚本/前端维护，只读
 const 派生可写 = new Set([
-    '移动请求', '路线待办', '生火请求', '生火待办', '装备请求', '饮食请求', '使用待办', '使用请求',
+    '移动请求', '路线待办', '生火请求', '生火待办', '装备请求', '饮食请求', '使用待办', '使用请求', '创伤救治请求',
     '丢弃请求', '拆分请求', '储藏点待办', '储藏点请求', '赠予待办', '赠予请求',
-    '制作待办', '制作请求', '制作标记请求', '设备开关请求', '充电请求', '跳跃继续消磨',
-    '跳跃稳定水源', '同伴战斗袭击', '拍照请求', '照片展示待办', '叙事回执', '主角目击记录', '洗澡请求',
+    '制作待办', '制作请求', '制作标记请求', '设备开关请求', '充电请求',
+    '跳跃补给', '本轮睡眠', '同行睡眠分钟', '同伴战斗袭击', '拍照请求', '照片展示待办', '叙事回执', '洗澡请求',
     '日志游标', '营养补记申报', '决战重围已消费',
     // 同轮完整顺序：AI 可写的步骤数组（操作序列结果 由脚本写入，不进白名单）
     '操作序列', '定时输入',
 ]);
-const isReadonlyPath = (path, 数据 = null) => {
+const isReadonlyPath = (path, 数据 = null, 已有值, 判定物品计算 = true) => {
     if (typeof path === 'string') {
         path = _.toPath(path);
     }
     const 段们 = Array.isArray(path) ? path : [];
+    if (判定物品计算 && 物品计算只读(段们, 数据, 已有值)) return true;
+    if (段们[0] === '顶层' && 段们[1] === '区域污染等级') return true;
+    if (段们[0] === '角色' && ['重要角色', '路人角色'].includes(段们[1]) && ['角色目击物品', '角色状态目击'].includes(段们[3]))
+        return true;
+    if (段们[0] === '敌人' && (段们[1] === '人类敌人' && 段们[3] === '敌人目击物品' || 段们[1] === '人类敌人档案' && 段们[3] === '已目击物品快照'))
+        return true;
             if (段们[0] === '主角' && 段们[1] === '饮食' && ['最近三天饮食', '营养状态'].includes(段们[2])) return true;
     if (段们[0] === '敌人' && 段们[1] === '感染者敌人' && (段们[3] === '纯铜异物' || 段们[3] === '铜毒' && ['是否触发', '致死量', '剩余分钟', '是否暂停'].includes(段们[4]))) return true;
     if (段们[0] === '顶层' && 段们[1] === '附加环境' && 段们.length >= 3 && 数据?.顶层?.附加环境?.[段们[2]]?._来源 === '篝火') return true;
@@ -3142,11 +3198,14 @@ const isReadonlyPath = (path, 数据 = null) => {
             return true;
         if (段们[1] === '_派生' && (段们.length <= 2 || !派生可写.has(段们[2])))
             return true;
-        // 主角目击记录的脚本专有标记：解析助手只写业务六项，标记一律剥离（元素改写与整块数组写回都走这里；
-        // 数组内含只读叶时整块写回还须按只读身份一一对应，伪标记对不上即拒绝整块写入）
-        if (段们[1] === '_派生' && 段们[2] === '主角目击记录'
-            && 段们.slice(3).some(s => s === '证据ID' || s === '证据时间线序号' || s === '证据记录时刻'))
-            return true;
+        if (段们[1] === '情境标志') {
+            if (段们[2] === '可安全长休') return true;
+            if (段们[2] === '驻留条件' && 段们.length > 3) return true;
+        }
+        if (段们[1] === '_派生' && 段们.length > 3) {
+            if (段们[2] === '跳跃补给' && !(段们.length === 4 && ['食物分钟', '饮水分钟'].includes(段们[3]))) return true;
+            if (段们[2] === '本轮睡眠' && !(段们.length === 4 && ['开始', '结束', '保持清醒'].includes(段们[3]))) return true;
+        }
         // 脚本权威子字段：解析助手不得写（冷代码/开局初始化唯一写入；防伪造储藏点把物品凭空增殖）
         if (段们[1] === '地图系统' && ['当前节点ID', '储藏点', '移动状态'].includes(段们[2]))
             return true;
@@ -3188,7 +3247,7 @@ const isReadonlyPath = (path, 数据 = null) => {
     // 脚本补全字段（死亡地点/是否连续死亡/本次轮回次数）只读——防解析助手重复 +1 死亡次数/提前写回归态
     if (段们[0] === '顶层' && 段们[1] === '死亡回归系统') {
         const 子 = 段们[2], 孙 = 段们[3];
-        if (子 && ['是否触发回归', '回归中', '每次回归精神消耗', '当前激活存档下标', '检查点队列', '连续死亡窗口截止时间', '最终回溯终点', '随机排期'].includes(子))
+        if (子 && ['是否触发回归', '回归中', '每次回归精神消耗', '当前激活存档下标', '检查点队列', '已回溯存档', '连续死亡窗口截止时间', '最终回溯终点', '随机排期'].includes(子))
             return true;
         if (子 === '本次死亡记录' && (!孙 || ['死亡地点', '是否连续死亡', '本次轮回次数'].includes(孙)))
             return true;

@@ -33,6 +33,8 @@ function installFromActualProducer() {
     if (cleanupPending) return result(false, 'NATIVE_BOOTSTRAP_CLEANUP_PENDING');
     const source = globalThis.document?.documentElement?.[slot];
     if (!source) return result(false, 'NATIVE_BOOTSTRAP_ENTRY_HANDOFF_UNPROVEN');
+    if (source.mode === 'native-mvu' && source.page === globalThis.document && source.current?.() === true)
+        return result(true, 'NATIVE_BOOTSTRAP_NATIVE_MVU_MODE');
     if (installation && !installation.retired) {
         return source === installation.source ? result(true, 'NATIVE_BOOTSTRAP_ALREADY_INSTALLED')
             : result(false, 'NATIVE_BOOTSTRAP_DIFFERENT_ENTRY_PENDING');

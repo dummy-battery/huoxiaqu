@@ -20,7 +20,7 @@ const 感染度门槛 = 顶层 => {
   const t = String(顶层?.时间 || '');
   const m = t.match(/(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return true; // 时间缺失不拦截（防御性放行）
-  return t.slice(0, 10) < '2025-09-08' ? false : true;
+  return !(时间基准ms(t) < 时间基准ms('2025-09-07 09:00:00'));
 };
 function 算当前时段(时间) {
   if (!时间 || !有效时间(时间)) return '上半天';
@@ -119,7 +119,7 @@ function 恶化触发(触发条件, 数据) {
 }
 function 剧情通知仓(顶层) {
   const p = 顶层._派生 || (顶层._派生 = {});
-  if (!p.$剧情通知 || typeof p.$剧情通知 !== 'object' || Array.isArray(p.$剧情通知)) p.$剧情通知 = { 序号: 0, 生产序号: {}, 旧提示: [], 事件: [], 行军: null };
+  if (!p.$剧情通知 || typeof p.$剧情通知 !== 'object' || Array.isArray(p.$剧情通知)) p.$剧情通知 = { 序号: 0, 生产序号: {}, 事件: [], 行军: null };
   const w = p.$剧情通知;
   if (!Array.isArray(w.事件)) w.事件 = [];
   if (!w.生产序号 || typeof w.生产序号 !== 'object' || Array.isArray(w.生产序号)) w.生产序号 = {};

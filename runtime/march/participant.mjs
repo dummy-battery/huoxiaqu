@@ -1,5 +1,5 @@
 import {createColdMechanicalKernel} from '../source/modules/sol-save/cold-candidate/browser-kernel.mjs';
-import {createMarchReducer} from './reducer.mjs';
+import {createColdMarchBusiness,createMarchReducer} from './reducer.mjs';
 import {createPureNotifications} from './notifications.mjs';
 import {captureLedgerBase} from '../source/modules/sol-timed-input/ledger-base.mjs';
 const canonical=v=>JSON.stringify(v,(_k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
@@ -18,6 +18,9 @@ export function createIntegratedMarchPreparation({owner,getContext,schema,lodash
   let readonly;
   try {readonly=captureLedgerBase(getContext,owner,{generationType:type});}catch(error){return {ok:false,reason:'march-readonly-base-unproven:'+error.message};}
   const top=readonly.base?.顶层;
+  if (['continue','regenerate','swipe'].includes(type)) {
+   return remember(type,{ok:true,noOp:true,readonlyAuthenticated:true});
+  }
   if(readonly.isCurrent()&&!top?.地图系统?.移动状态&&!top?._派生?.$行军控制&&!top?._派生?.$剧情通知?.行军)return remember(type,{ok:true,noOp:true,readonlyAuthenticated:true});
   const api=owner.getConsumerApiV1(),pre=api?.readPreparation?.();if(!pre?.available||!api.current())return {ok:false,reason:'march-owner-preparation-unavailable'};
   const source=pre.sourceLease,ctx=getContext(),chat=ctx.chat,metadata=ctx.chatMetadata,chatId=ctx.getCurrentChatId();
@@ -67,6 +70,18 @@ export function createIntegratedMarchPreparation({owner,getContext,schema,lodash
  prepare.verifyCaptureProof=proof=>{
   const ctx=getContext();return !!last&&owner.alive()&&ctx.chat===last.chat&&ctx.chatMetadata===last.metadata&&ctx.getCurrentChatId()===last.chatId
    &&proof?.generationType===last.type&&canonical(proof.base)===last.base&&canonical(proof.initialSourceContext)===last.source;
+ };
+ prepare.readStorySegment = proof => {
+  const state = structuredClone(proof.base);
+  const {chatMetadata} = getContext();
+  const kernel = createColdMechanicalKernel({lodash,achievementView:chatMetadata.成就状态});
+  try {
+   const deps = kernel.readMarchDependencies(), original = state.顶层._派生?.$行军控制?.本段;
+   deps.可安全跳跃至计算(state);
+   const end = original?.起 === state.顶层.时间 ? original.止 : null;
+   return createColdMarchBusiness({ ...deps, 移动现上下文: getContext,
+     生成前归属: ctx => ({ 聊天: ctx.getCurrentChatId() }) }).算行军本段(state, end);
+  } finally { kernel.retire(); }
  };
  return Object.freeze(prepare);
 }

@@ -59,7 +59,7 @@ export function createLedgerOwner(adapter) {
       groupMembers:Array.isArray(s.groupMembers)?s.groupMembers.map(m=>({character:m.character,avatar:m.avatar})):[]};
   }
   function samePhysicalScope(a,b){
-    return Object.keys(a).every(k=>k==='files'?a.files.length===b.files.length&&a.files.every((x,i)=>x===b.files[i]):k==='groupMembers'?canonical(a[k])===canonical(b[k]):a[k]===b[k]);
+    return Object.keys(a).every(k=>['selectionStart','selectionEnd','characterName'].includes(k)||(k==='files'?a.files.length===b.files.length&&a.files.every((x,i)=>x===b.files[i]):k==='groupMembers'?canonical(a[k])===canonical(b[k]):a[k]===b[k]));
   }
   function readSlashPlan(plan,input){
     if(!plan)return null;
@@ -365,7 +365,9 @@ export function createLedgerOwner(adapter) {
       m.variables[m.swipe_id??0]={...m.variables[m.swipe_id??0],stat_data:clone(state)};
       const record=api.ledger.records.find(x=>x.uid===r.uid);if(record.revision!==r.newProof.revision||clock.gameTime<r.base.顶层.时间)throw Error('NATIVE_CONTINUE_FINAL_STATE_UNPROVEN');
       record.kind='ordinary';record.gameTime=clock.gameTime;record.stateRevision='sha256:'+digest(canonical(state));
-      api.ledger.currentState={gameTime:clock.gameTime,timelineId:clock.timelineId,stateRevision:record.stateRevision,sourceUid:r.uid,returnUid:null};return clone(record);
+      api.ledger.currentState={gameTime:clock.gameTime,timelineId:clock.timelineId,stateRevision:record.stateRevision,sourceUid:r.uid,returnUid:null};
+      adapter.finishNativeContinueState?.({records:api.records,ledger:api.ledger,source:record,state,previousVersion:{record:r.oldRecord,state:r.base}});
+      return clone(record);
     },{operationStill:r.current});
     if(!result.ok){r.phase=unknownTransaction?'unknown':'cancelled';return result;}
     r.phase='committed';r.ledger=getContext().chatMetadata[LEDGER_KEY];return result;
@@ -1140,7 +1142,7 @@ export function createLedgerOwner(adapter) {
     }catch(error){return {ok:false,reason:String(error.message)};}
   }
   function validateConfirmedOpeningPrefix(ledger,ctx,index) {
-    if(!ledger||ledger!==ctx.chatMetadata?.[LEDGER_KEY]||ledger.revision!==1
+    if(!ledger||ledger!==ctx.chatMetadata?.[LEDGER_KEY]||!Number.isSafeInteger(ledger.revision)||ledger.revision<1
       ||ledger.genesis?.kind!=='new-opening-confirmation'||ledger.receipt?.confirmed!==true
       ||ledger.receipt.layer!=='server-readback'||ledger.receipt.digest!==ledgerDigest(ledger)
       ||ledger.pendingNarrative||!Number.isSafeInteger(index)||index!==ctx.chat.length-1
@@ -1157,7 +1159,7 @@ export function createLedgerOwner(adapter) {
   function reserveOpeningBirth({index,ledger,genesis,digest:expectedDigest,revision,chat,metadata,chatId}={}) {
     const ctx=getContext(),message=ctx.chat[index];
     if(!alive()||chat!==ctx.chat||metadata!==ctx.chatMetadata||chatId!==ctx.getCurrentChatId()
-      ||ledger!==metadata?.[LEDGER_KEY]||revision!==1||expectedDigest!==ledger?.receipt?.digest
+      ||ledger!==metadata?.[LEDGER_KEY]||revision!==ledger?.revision||expectedDigest!==ledger?.receipt?.digest
       ||genesis!==ledger?.genesis?.eventId||!message||message.extra?.[ID_KEY]||message.is_user||message.is_system)
       throw Error('opening-birth-scope-unproven');
     validateConfirmedOpeningPrefix(ledger,ctx,index);
@@ -1239,7 +1241,7 @@ export function createLedgerOwner(adapter) {
           validateConfirmedOpeningPrefix(cap.slot,cap.ctx,opening.index);
         } else validateLive(cap.slot,cap.ctx,true);
       }
-      else if(cap.slot||!adapter.verifyGenesis(genesis,cap.ctx)) throw Error('new-opening-source-unproven');
+      else if((cap.slot&&genesis.replacesLedger!==cap.slot)||!adapter.verifyGenesis(genesis,cap.ctx)) throw Error('new-opening-source-unproven');
       const batchId=mint('batch');
       const ledger=genesis?{schemaVersion:1,chatId:cap.chatId,revision:0,genesis:{kind:'new-opening-confirmation',eventId:genesis.eventId},records:[],archives:[],frontierUid:null,pendingNarrative:null,currentState:null}:clone(cap.slot);
       if(!Number.isSafeInteger(ledger.revision+1)) throw Error('ledger-revision-exhausted');
@@ -1330,6 +1332,7 @@ export function createLedgerOwner(adapter) {
       verified=ledger.receipt.digest;lastFailure=null;unknownTransaction=null;
       if(nativeContinue?.phase==='sealed'&&ledger.records.find(r=>r.uid===nativeContinue.uid)?.revision===nativeContinue.newProof.revision){nativeContinue.phase='committed';nativeContinue.ledger=getContext().chatMetadata[LEDGER_KEY];}
       attestPrewaitSourcePublication(cap,records,batchId);
+      releasePublishedPrefixes(now);
       return operationResult({ok:true,confirmed:true,layer:'server-readback',batchId,result:clone(result??null)});
     } catch(e) { lastFailure=String(e.message);return operationResult({ok:false,reason:lastFailure,...(persistenceReason?{persistenceReason}:{}),...(readbackReason?{readbackReason}: {})}); }
   }
@@ -1347,6 +1350,7 @@ export function createLedgerOwner(adapter) {
         adapter.publish(pending.cap.ctx,records);const ctx=getContext();
         if(!alive()||ctx.chat!==pending.cap.chat||ctx.chatMetadata!==pending.cap.metadata||ctx.getCurrentChatId()!==pending.cap.chatId)throw Error('unknown-owner-save-publication-changed');
         validateLive(ctx.chatMetadata[LEDGER_KEY],ctx);verified=ctx.chatMetadata[LEDGER_KEY].receipt.digest;pending.firstManualCleanup?.();unknownTransaction=null;lastFailure=null;
+        releasePublishedPrefixes(ctx);
         attestPrewaitSourcePublication(pending.cap,records,pending.batchId);
         return operationResult({ok:true,code:'UNKNOWN_OWNER_SAVE_SAME_BATCH_ACCEPTED',confirmed:true,layer:'server-readback',batchId:pending.batchId,result:clone(pending.result)});
       }
@@ -1420,6 +1424,21 @@ export function createLedgerOwner(adapter) {
       if(withOutput){const output=ctx.chat[n];if(!output||output.is_user||output.is_system||output.extra?.[ID_KEY])return false;}
       return true;
     }catch{return false;}
+  }
+  function releasePublishedPrefixes(ctx) {
+    let keptSettlement=false;
+    for(let i=ctx.chat.length-1;i>=0;i--){
+      const message=ctx.chat[i],id=message.extra?.[ID_KEY],b=births.get(message);
+      if(id&&settlements.has(message)){
+        if(keptSettlement)settlements.delete(message);
+        keptSettlement=true;
+      }
+      if(!id||!b||b.chat!==ctx.chat||b.uid!==id.uid||b.proof.revision!==id.revision)continue;
+      if(b.branchBase&&branchBase?.base===b.branchBase)branchBase=null;
+      delete b.branchBase;
+      delete b.pendingBranch;
+      delete b.revisionReceipt;
+    }
   }
   function noteBirth(index,type) {
     if(!alive())return;
@@ -1656,7 +1675,7 @@ export function createLedgerOwner(adapter) {
     const cap=capture();validateLive(cap.slot,cap.ctx);
     const pending=cap.ctx.chatMetadata.死亡回归存档?.随机排期?.pending;
     if(busy||externalExpectation||verified!==cap.slot.receipt.digest||index!==cap.chat.length-1
-      ||pending?.version!==2||pending.kind!=='owner-schedule-reservation'
+      ||![2,3].includes(pending?.version)||pending.kind!=='owner-schedule-reservation'
       ||cap.slot.scheduleJournalDigest!=='sha256:'+digest(canonical(cap.ctx.chatMetadata.死亡回归存档.随机排期)))throw Error('loaded-schedule-readback-unproven');
     const message=cap.chat[index],id=message?.extra?.[ID_KEY],source=cap.slot.records.find(r=>r.uid===id?.uid),proof=liveProof(message,index,cap.ctx);
     if(!source||source.retirement||source.kind!=='ordinary'||source.isUser||source.isSystem
@@ -1867,7 +1886,7 @@ export function createLedgerOwner(adapter) {
         readLiveSourceProof(index);
         const r=ctx.chatMetadata[LEDGER_KEY].records.find(r=>r.uid===message.extra[ID_KEY].uid),dead=['死亡','感染转化'].includes(s.state.主角?.生命状态);
         const revision='sha256:'+digest(canonical(s.state));
-        if(r?.stateRevision===revision&&(dead?r.kind==='death'&&ctx.chatMetadata[LEDGER_KEY].records.some(e=>e.kind==='return'&&e.deathUid===r.uid):r.kind==='ordinary'))
+        if(r?.stateRevision===revision&&(dead?r.kind==='death':r.kind==='ordinary'))
           return {ok:true,duplicate:true,confirmed:true,layer:'server-readback',batchId:ctx.chatMetadata[LEDGER_KEY].receipt.batchId};
         if(!dead)throw Error('signed-source-settlement-changed');
       }
@@ -1875,7 +1894,7 @@ export function createLedgerOwner(adapter) {
         const record=api.records[index+1];record.variables[message.swipe_id??0]={...record.variables[message.swipe_id??0],stat_data:clone(s.state)};
         return api.completeSource(index,s.state,s.clock.timelineId,'ordinary',b.eventId);
       });
-      if(['死亡','感染转化'].includes(s.state.主角?.生命状态)) return await adapter.restoreEntry(owner,{index,birth:b,settlement:s});
+      if(['死亡','感染转化'].includes(s.state.主角?.生命状态)) return await adapter.stageDeathEntry(owner,{index,birth:b,settlement:s});
       return await transaction(api=>api.sign(index,s.state,s.clock.timelineId,'ordinary',b.eventId));
     }catch(e){lastFailure=String(e.message);return {ok:false,reason:lastFailure};}
   }
@@ -2166,7 +2185,7 @@ export function createLedgerOwner(adapter) {
       const archives=cap.slot.archives.filter(a=>!a.retirement&&(a.frontierUid===r.uid||a.createdAfterUid===r.uid||(a.anchor.source?.uid??a.anchor.messageUid)===r.uid));
       if(archives.some(a=>a.createdAfterUid!==r.uid||(a.anchor.source?.uid??a.anchor.messageUid)!==r.uid)
         ||cap.slot.records.some(e=>e.kind==='return'&&archives.some(a=>a.archiveId===e.targetArchiveId)))throw Error('regenerate-archive-causal-branch-unproven');
-      const pending=cap.metadata.死亡回归存档?.随机排期?.pending,needsRollback=archives.length>0||!!pending;
+      const pending=cap.metadata.死亡回归存档?.随机排期?.pending,needsRollback=archives.length>0||!!pending||!!r.checkpointWindowClosure;
       if(pending)acquireLoadedScheduleSourceLease(cap.chat.length-1);
       const rollback=needsRollback?await adapter.captureRegenerate?.({ctx:cap.ctx,ledger:cap.slot,source:r,prefix,archives}):null;
       if(!cap.still())throw Error('regenerate-replay-owner-changed');
@@ -2257,6 +2276,7 @@ export function createLedgerOwner(adapter) {
     const ctx=getContext(),actual=canonicalNativeRecords([{chat_metadata:ctx.chatMetadata,user_name:'unused',character_name:'unused'},...ctx.chat]);
     if(actual!==expected)return {ok:false,reason:'external-publication-unproven'};
     validateLive(ctx.chatMetadata[LEDGER_KEY],ctx);verified=ctx.chatMetadata[LEDGER_KEY].receipt.digest;
+    releasePublishedPrefixes(ctx);
     if(nativeContinue?.phase==='sealed'&&ctx.chatMetadata[LEDGER_KEY].records.find(r=>r.uid===nativeContinue.uid)?.revision===nativeContinue.newProof.revision){nativeContinue.phase='committed';nativeContinue.ledger=ctx.chatMetadata[LEDGER_KEY];}
     return {ok:true};
   }

@@ -46,11 +46,11 @@ export function captureNativePromptScope(coreChat) {
     if (matchesCurrent || matchesHistory) {
         try {
             if (source.disabled()) return Object.freeze({kind:'disabled'});
-            if (!matchesCurrent) return Object.freeze({kind:'applicable', failure:'native-prompt-request-installation-retired', current:() => false});
+            if (!matchesCurrent) return Object.freeze({kind:'applicable', authenticated:true, failure:'native-prompt-request-installation-retired', current:() => false});
             const still = () => { try { return source.current() && current(record); } catch { return false; } };
-            if (!still()) return Object.freeze({kind:'applicable', failure:'native-prompt-request-source-expired', current:() => false});
-            return Object.freeze({kind:'applicable', current:still,returnOutput:source.returnOutput});
-        } catch { return Object.freeze({kind:'applicable', failure:'native-prompt-request-source-error', current:() => false}); }
+            if (!still()) return Object.freeze({kind:'applicable', authenticated:true, failure:'native-prompt-request-source-expired', current:() => false});
+            return Object.freeze({kind:'applicable', authenticated:true, current:still,returnOutput:source.returnOutput});
+        } catch { return Object.freeze({kind:'applicable', authenticated:true, failure:'native-prompt-request-source-error', current:() => false}); }
     }
     if (!record || record.stopped) return Object.freeze({kind:'uninstalled'});
     let ctx;

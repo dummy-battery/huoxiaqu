@@ -1,3 +1,5 @@
+import {CHECKPOINT_CAPACITY,isCheckpointQueue} from './checkpoint-queue.mjs';
+import {createArchiveBeforeImage,restoreArchiveBeforeImage} from './archive-before-image.mjs';
 import {verifyReplayStore,pruneReplay,restoreReplayArchive} from './replay.mjs';
 import {clone,canonical,digest,completeAliveState,validId,validTime} from './ledger.mjs';
 const insist=(v,e)=>{if(!v)throw Error(e);};
@@ -20,14 +22,25 @@ export function prepareRegenerateUndo({records,ctx,ledger,source,saveSchedulePre
   const state=m?.variables?.[m.swipe_id??0]?.stat_data;
   insist(state&&'sha256:'+digest(canonical(state))===(prefix.stateRevision??prefix.revision),'regenerate-undo-prefix-state-changed');
   const queue=state.顶层.死亡回归系统?.检查点队列;
-  insist(Array.isArray(queue)&&queue.length===3,'regenerate-undo-prefix-queue-unproven');
+  insist(isCheckpointQueue(queue),'regenerate-undo-prefix-queue-unproven');
   for(const q of queue.filter(Boolean)){
     const key='档'+q.存档楼层号;
     if(records[0].chat_metadata.死亡回归存档.快照[key])continue;
     const a=ledger.archives.find(a=>!a.retirement&&a.stateRef.key===key),recipe=records[0].chat_metadata.deathReturnArchiveReplay?.entries[a?.archiveId];
-    insist(a&&recipe&&a.replayRevision==='sha256:'+digest(canonical(recipe)),'regenerate-replay-before-image-missing');undo.replay[key]={archiveId:a.archiveId,replayRevision:a.replayRevision,digest:a.stateRef.digest};
+    insist(a,'regenerate-replay-before-image-missing');
+    const retained=undo.replay[key];
+    if(retained){
+      insist(retained.archiveId===a.archiveId&&retained.digest===a.stateRef.digest
+        &&(retained.kind==='signed-page-before-image'||retained.replayRevision===a.replayRevision),'regenerate-replay-before-image-changed');
+      continue;
+    }
+    if(recipe&&a.replayRevision==='sha256:'+digest(canonical(recipe)))undo.replay[key]={archiveId:a.archiveId,replayRevision:a.replayRevision,digest:a.stateRef.digest};
+    else {
+      insist(a.anchor.type==='whole-message'||a.anchor.scope==='pre-jump','regenerate-replay-before-image-missing');
+      undo.replay[key]=createArchiveBeforeImage(ctx,ledger,a,ctx.chatMetadata.死亡回归存档.快照[key]);
+    }
   }
-  insist(Object.keys(undo.replay).length<=3,'regenerate-undo-capacity-exceeded');
+  insist(Object.keys(undo.replay).length<=CHECKPOINT_CAPACITY,'regenerate-undo-capacity-exceeded');
   if(saveSchedulePrefix&&!undo.schedulePrefix){
     const journal=ctx.chatMetadata.死亡回归存档?.随机排期;
     insist(journal?.version===1&&journal.pending===null&&typeof journal.duelDeferred==='boolean','UNIMPLEMENTED:regenerate-schedule-authenticated-before-image-missing');
@@ -48,19 +61,21 @@ export async function captureRegenerate({ctx,ledger,source,prefix,archives,lodas
   completeAliveState(state,prefix.timelineId);
   insist('sha256:'+digest(canonical(state))===(prefix.stateRevision??prefix.revision),'regenerate-prefix-state-unproven');
   const slot=ctx.chatMetadata.死亡回归存档,system=state.顶层.死亡回归系统;
-  insist(slot&&Array.isArray(system?.检查点队列)&&system.检查点队列.length===3,'regenerate-prefix-queue-unproven');
+  insist(slot&&isCheckpointQueue(system?.检查点队列),'regenerate-prefix-queue-unproven');
   const removedKeys=archives.map(a=>a.stateRef.key);
   const undo=ctx.chatMetadata.deathReturnRegenerateUndo;
   if(undo)insist(undo.version===2&&undo.sourceUid===source.uid&&undo.sourceRevision===source.revision&&undo.sourceSwipeId===source.swipeId
-    &&undo.prefixUid===prefix.uid&&ledger.regenerateUndoDigest==='sha256:'+digest(canonical(undo))&&Object.keys(undo.replay).length<=3,'regenerate-undo-certificate-changed');
+    &&undo.prefixUid===prefix.uid&&ledger.regenerateUndoDigest==='sha256:'+digest(canonical(undo))&&Object.keys(undo.replay).length<=CHECKPOINT_CAPACITY,'regenerate-undo-certificate-changed');
   verifyReplayStore(ctx.chatMetadata,ledger,ctx);
   const evicted={};
   const queue=clone(system.检查点队列);
   for(const q of queue.filter(Boolean)){
     const key='档'+q.存档楼层号,a=ledger.archives.find(a=>!a.retirement&&!archives.includes(a)&&a.stateRef.key===key);
     const ref=undo?.replay?.[key];
-    if(!slot.快照?.[key])insist(ref?.archiveId===a?.archiveId&&ref?.replayRevision===a?.replayRevision&&ref.digest===a.stateRef.digest,'regenerate-replay-reference-unproven');
-    const tree=slot.快照?.[key]??await restoreReplayArchive({ctx,ledger,archive:a,lodash,validateState});
+    if(!slot.快照?.[key])insist(a&&ref?.archiveId===a.archiveId&&ref.digest===a.stateRef.digest
+      &&(ref.kind==='signed-page-before-image'||ref.replayRevision===a.replayRevision),'regenerate-replay-reference-unproven');
+    const tree=slot.快照?.[key]??(ref.kind==='signed-page-before-image'
+      ?restoreArchiveBeforeImage(ctx,ledger,a,ref):await restoreReplayArchive({ctx,ledger,archive:a,lodash,validateState}));
     insist(a&&!removedKeys.includes(key)&&tree,'regenerate-prefix-archive-evicted');
     completeAliveState(tree,a.timelineId);
     insist('sha256:'+digest(canonical(tree))===a.stateRef.digest&&tree.顶层.时间===q.检查点时间,'regenerate-prefix-archive-changed');
@@ -77,7 +92,7 @@ export async function captureRegenerate({ctx,ledger,source,prefix,archives,lodas
     planProof(system.随机排期);planProof(last.随机排期);
     const pending=slot.随机排期.pending;
     if(pending){
-      insist(pending.version===2&&pending.kind==='owner-schedule-reservation'&&canonical(pending.source)===canonical({uid:source.uid,revision:source.revision,swipeId:source.swipeId})
+      insist([2,3].includes(pending.version)&&pending.kind==='owner-schedule-reservation'&&canonical(pending.source)===canonical({uid:source.uid,revision:source.revision,swipeId:source.swipeId})
         &&pending.endpointRevision===source.stateRevision&&source.uid===ledger.frontierUid&&ledger.scheduleJournalDigest==='sha256:'+digest(canonical(slot.随机排期)),'regenerate-pending-source-unproven');
       insist(undo?.schedulePrefix&&ledger.regenerateUndoDigest==='sha256:'+digest(canonical(undo)),'UNIMPLEMENTED:regenerate-schedule-authenticated-before-image-missing');
       insist(undo.schedulePrefix.version===1&&undo.schedulePrefix.pending===null&&typeof undo.schedulePrefix.duelDeferred==='boolean'
@@ -93,6 +108,7 @@ export async function captureRegenerate({ctx,ledger,source,prefix,archives,lodas
     }
   }
   return {removedKeys,evicted,sourceUid:source.uid,prefixUid:prefix.uid,queue,schedule,activeIndex:system.当前激活存档下标??0,
+    windowDeadline:system.连续死亡窗口截止时间??null,
     expectedSlot:canonical(slot),restoredArchiveIds:Object.keys(evicted).map(key=>ledger.archives.find(a=>a.stateRef.key===key&&!a.retirement).archiveId)};
 }
 export function applyRegenerate(records,rollback){
@@ -102,6 +118,7 @@ export function applyRegenerate(records,rollback){
   for(const key of rollback.removedKeys)delete slot.快照[key];
   for(const [key,tree] of Object.entries(rollback.evicted))slot.快照[key]=clone(tree);
   slot.当前激活存档下标=rollback.activeIndex;
+  slot.连续死亡窗口截止时间=rollback.windowDeadline;
   if(rollback.schedule)slot.随机排期=clone(rollback.schedule);
   delete records[0].chat_metadata.deathReturnRegenerateUndo;
 }

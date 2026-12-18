@@ -31,6 +31,36 @@ function snapshotProof(archive, record, records, proof) {
         'whole-source-crosses-snapshot-frontier');
 }
 
+function returnSceneText(state, timeline, time, place, start) {
+    const top = state?.顶层 ?? {}, hero = state?.主角 ?? {};
+    const lines = ['【回溯后的现场】第' + timeline + '时间线，' + time + '，' + place + '。'];
+    if (start) lines.push('从' + start + '到' + time + '，只承接截至存档时已经发生的经过。');
+    const weather = [top.天气, Number.isFinite(top.气温) && top.气温 + '℃', top.环境感染度].filter(x => typeof x === 'string' && x);
+    if (weather.length) lines.push(weather.join('，'));
+    const people = Array.isArray(hero.同行栏) ? hero.同行栏 : [];
+    const names = items => Object.values(items ?? {}).flatMap(x => typeof x === 'string' ? [x] : x?.物品名 ?
+        [x.物品名 + (x.数量 > 1 ? '×' + x.数量 : '')] : []);
+    function person(name, p) {
+        if (!p) return;
+        const facts = ['生命状态','健康','精神','体力','能量','水分','状态'].map(key => {
+            const v = p[key] ?? p['角色' + key];
+            return typeof v === 'number' || typeof v === 'string' && v ? key + ' ' + v : '';
+        });
+        const illnesses = Object.values(p.疾病 ?? p.角色疾病 ?? {}).map(d => d?.疾病名 &&
+            [d.部位,d.疾病名,d.状态].filter(Boolean).join(' ')).filter(Boolean);
+        if (illnesses.length) facts.push('伤病 ' + illnesses.join('、'));
+        const pack = p.背包 ?? p.角色背包, gear = p.装备 ?? p.角色装备;
+        const items = [...names(pack?.物品栏 ?? pack?.背包物品), ...names(gear?.装备槽位), ...names(gear?.服装槽位)];
+        if (items.length) facts.push('随身 ' + items.join('、'));
+        if (facts.some(Boolean)) lines.push(name + '：' + facts.filter(Boolean).join('，'));
+    }
+    person('主角', hero);
+    if (people.length) lines.push('同行：' + people.join('、'));
+    for (const name of people) person(name, state.角色?.重要角色?.[name]);
+    lines.push('先照存档时的原文重现当时的场景，交代时间、地点和在场人物，写出死亡记忆如何改变主角的感受和反应。不要直接从原文末尾续写。存档前的指令已经处理，旧线指令已经失效。只按本轮玩家输入行动。');
+    return lines.join('\n');
+}
+
 export function projectRequest(coreChat, proof, type) {
     try {
         must(type === 'normal' || type === 'regenerate', 'unsupported-generation-type');
@@ -72,6 +102,9 @@ export function projectRequest(coreChat, proof, type) {
                 parentId: Object.hasOwn(raw, 'parentId') ? raw.parentId : raw.parentUid });
         }
         const archives = new Map();
+        const followsCompletedFloor = (archive, captured) => archive.anchor.type === 'exact-snapshot'
+            && archive.anchor.sourceSpan === 'whole' && archive.anchor.sourceMessageUid === archive.createdAfterId
+            && captured.parentId === archive.createdAfterId;
         for (const raw of proof.archives) {
             const a = { ...raw, frontierId: raw.frontierId ?? raw.frontierUid,
                 createdAfterId: raw.createdAfterId ?? raw.createdAfterUid };
@@ -83,7 +116,8 @@ export function projectRequest(coreChat, proof, type) {
             if (a.anchor.type === 'whole-message') must(a.anchor.span === 'whole' && captured.uid
                 && a.anchor.messageUid === captured.uid && a.anchor.revision === captured.revision, 'archive-anchor-not-exact');
             else { must(captured.visibility === 'request-only', 'snapshot-needs-request-only-node'); snapshotProof(a, captured, records, proof); }
-            must(captured.position <= records.get(a.createdAfterId).position, 'future-archive-frontier');
+            must(captured.position <= records.get(a.createdAfterId).position
+                || followsCompletedFloor(a, captured), 'future-archive-frontier');
             archives.set(a.archiveId, a);
         }
         const pathFor = nodeId => {
@@ -105,7 +139,8 @@ export function projectRequest(coreChat, proof, type) {
             } else must(r.parentId === frontier, 'causal-parent-mismatch');
             frontier = r.nodeId;
         }
-        for (const a of archives.values()) must(pathFor(a.createdAfterId).includes(a.frontierId), 'archive-capture-off-active-path');
+        for (const a of archives.values()) must(pathFor(a.createdAfterId).includes(a.frontierId)
+            || followsCompletedFloor(a, records.get(a.frontierId)), 'archive-capture-off-active-path');
         must((proof.frontierId ?? proof.frontierUid) === frontier, 'stale-ledger-frontier');
         const path = frontier === null ? [] : pathFor(frontier), active = new Set(path);
         must([...records.values()].filter(r => r.kind !== 'input').at(-1)?.kind !== 'death', 'pending-death-recovery');
@@ -215,18 +250,15 @@ export function projectRequest(coreChat, proof, type) {
         const ownership = [];
         const bodyRow = (unit, region, first) => {
             const r = unit.record, raw = unit.index === null ? null : coreChat[unit.index];
-            const body = unit === targetUnit && r.visibility === 'request-only'
-                ? JSON.stringify(targetSnapshot.state, null, 2)
-                : raw ? raw.mes : r.sourceMes;
-            const label = r.kind === 'input' ? '玩家当前输入，脚本确认的当前游戏时间'
-                : region === 'old' ? '旧线完整经历，非当前世界事实' : '当前有效历史';
-            const identity = r.uid ? `消息UID=${r.uid}` : `快照锚点ID=${r.anchorId}`;
-            let prefix = `【死亡回归：${label}；游戏时间=${r.gameTime}；所属线号=${r.timelineId}；${identity}】\n`;
-            const suffix = `\n【死亡回归：原文结束；${identity}】`;
-            if (first) prefix = `【${region === 'old' ? '第一层：旧线完整经历，含死亡原文' : '第三层：当前有效历史'}】\n${prefix}`;
-            if (unit === targetUnit) prefix = `【本次续写目标：机械恢复已提交；回归后具体情景待本次生成。目标档游戏时间=${r.gameTime}、地点=${targetArchive.anchor.location}；依据已证完整状态锚点生成具体情景，剧情正文不等于完整状态；恢复后的所属线号=${targetEvent.timelineId}。】\n${prefix}`;
-            if (unit === targetUnit && r.visibility === 'request-only')
-                prefix = `【本次续写目标：目标档ID=${targetArchive.archiveId}；原游戏时间=${targetSnapshot.originArchive.gameTime}；原所属线号=${targetSnapshot.originArchive.timelineId}；快照锚点ID=${r.anchorId}；下面为当前真实恢复态；游戏时间=${targetSnapshot.gameTime}；新线号=${targetSnapshot.timelineId}；地点=${targetSnapshot.location}；原档状态revision=${targetSnapshot.originArchive.stateRevision}；状态revision=${targetSnapshot.stateRevision}；恢复事件ID=${targetSnapshot.restored.returnEventId}；提交批次=${targetSnapshot.restored.batchId}；机械恢复已提交；回归后具体情景待本次生成】\n`;
+            const virtual = unit === targetUnit && r.visibility === 'request-only';
+            const body = virtual ? '' : raw ? raw.mes : r.sourceMes;
+            const label = unit === input ? '本轮玩家指令'
+                : region === 'old' ? (r.isUser ? '旧线指令，已失效' : '旧线记忆，当前未发生')
+                : r.isUser ? '已处理的历史指令' : '当前仍有效的经历';
+            let prefix = '【第' + r.timelineId + '时间线·' + label + '｜' + r.gameTime + '】\n';
+            const suffix = '';
+            if (unit === targetUnit && !virtual) prefix = '【存档前最后的剧情】\n' + prefix;
+            if (virtual) prefix = '【存档时刻】' + targetSnapshot.gameTime + '，' + targetSnapshot.location + '。';
             const mes = prefix + body + suffix;
             const row = raw ? { ...raw, mes } : promptOnly(r.nodeId, mes, r.kind);
             if (raw) ownership.push({ row, sourceIndex: unit.index, prefix, suffix });
@@ -236,20 +268,17 @@ export function projectRequest(coreChat, proof, type) {
             || r.position >= positions[0] && r.position <= positions.at(-1)
             || selected.has(r.deathUid) || selected.has(r.sceneMessageUid))).map((event, i) => {
             const a = archives.get(event.targetArchiveId), captured = records.get(a.frontierId), death = records.get(event.deathUid);
-            const pending = event === targetEvent ? '回归后具体情景待本次生成；依目标档时间、地点、状态续写。'
-                : '本注释只记录机械恢复，不代替回归剧情正文。';
-            return promptOnly(`ledger:${event.eventId}`, `${i === 0 ? '【第二层：简短机械回归账本】\n' : ''}【机械事件ID=${event.eventId}；游戏时间=${event.gameTime}；所属线号=${event.timelineId}】\n机械恢复已提交；死亡消息UID=${death.uid}；旧线号=${death.timelineId}→新线号=${event.timelineId}；死亡时刻=${death.gameTime}→目标恢复时刻=${captured.gameTime}；目标档ID=${a.archiveId}；目标地点=${a.anchor.location}。${pending}`, 'ledger');
+            const summary = '【回溯记录】第' + death.timelineId + '时间线于' + death.gameTime +
+                '死亡，随后回到' + captured.gameTime + '的' + a.anchor.location + '，进入第' + event.timelineId + '时间线。' +
+                '存档后至死亡的经历只作主角记忆。除玛丽·安与莉耶芙外，其他人不知道这段经历。';
+            return promptOnly('ledger:' + event.eventId, summary, 'ledger');
         });
         const currentRows = [];
-        const targetStateRow = () => promptOnly(`target-state:${targetArchive.archiveId}`,
-            `【已证完整目标状态锚点；目标档ID=${targetArchive.archiveId}；来源UID=${targetArchive.anchor.messageUid}；目标档原游戏时间=${targetSnapshot.originArchive.gameTime}；原所属线号=${targetSnapshot.originArchive.timelineId}；原档状态revision=${targetSnapshot.originArchive.stateRevision}；下面为当前真实恢复态；游戏时间=${targetSnapshot.gameTime}；新线号=${targetSnapshot.timelineId}；目标地点=${targetSnapshot.location}；状态revision=${targetSnapshot.stateRevision}；恢复事件ID=${targetSnapshot.restored.returnEventId}；提交批次=${targetSnapshot.restored.batchId}；机械恢复已提交；回归后具体情景待本次生成；依目标档时间、地点、当前真实恢复态续写】\n${JSON.stringify(targetSnapshot.state, null, 2)}`, 'target-state');
-        for (const [i, unit] of current.entries()) {
-            if (input && unit === targetUnit && unit.record.visibility !== 'request-only')
-                currentRows.push(targetStateRow());
-            currentRows.push(bodyRow(unit, 'current', i === 0));
-        }
-        if (mechanicalTarget || (targetUnit && !input && targetUnit.record.visibility !== 'request-only'))
-            currentRows.push(targetStateRow());
+        const targetStateRow = () => promptOnly('target-state:' + targetArchive.archiveId,
+            returnSceneText(targetSnapshot.state, targetSnapshot.timelineId, targetSnapshot.gameTime,
+                targetSnapshot.location, targetSnapshot.jumpStartTime), 'target-state');
+        for (const [i, unit] of current.entries()) currentRows.push(bodyRow(unit, 'current', i === 0));
+        if (targetSnapshot) currentRows.push(targetStateRow());
         const rows = [...emittedOld.map((u, i) => bodyRow(u, 'old', i === 0)), ...ledgerRows, ...currentRows];
         if (input) rows.push(bodyRow(input, 'current', false));
         return { available: true, code: 'ready', rows,

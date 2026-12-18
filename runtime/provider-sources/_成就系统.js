@@ -1,4 +1,6 @@
 import { createScriptObserver } from '../source/modules/sol-save/cold-candidate/script-observer.mjs';
+const 联合入口有效 = globalThis.window?.[Symbol.for('huoxiaqu.runtime-frame-current.v1')];
+if (联合入口有效 && !联合入口有效()) throw Error('CARD_RUNTIME_RETIRED');
 // ============================================================
 // 成就系统模块（独立交付 · 单独导入 · 与冷代码结算/死亡回归存读档/开局初始化同时启用）
 // 职责：
@@ -51,7 +53,21 @@ function 登记退场(函数) { try { if (typeof 函数 === 'function') 退场�
 function 候选表() { try { const 书 = 热重载书; let 表 = 书[热重载键名 + '__候选']; if (!Array.isArray(表)) 表 = 书[热重载键名 + '__候选'] = []; return 表; } catch (e) { return []; } }
 // 在任判定（fail-closed）：自己是候选表里最后一个「未销毁」的候选才算在任；查不到自己 → 不在任。
 // 已销毁的实例永不复位（其 pagehide 之后恒为 false，迟到心跳/异步续体同样拿不到资格）。
+const 本卡仍在前台 = (() => {
+  const 上下文 = () => window.top?.SillyTavern?.getContext?.();
+  const 初始 = 上下文();
+  const 编号 = 初始?.characterId, 头像 = 初始?.characters?.[编号]?.avatar, 群组 = 初始?.groupId ?? null;
+  return () => {
+    try {
+      const 当前 = 上下文();
+      if (!当前 || (当前.groupId ?? null) !== 群组) return false;
+      return 头像 ? 当前.characters?.[当前.characterId]?.avatar === 头像 : 当前.characterId === 编号;
+    } catch { return false; }
+  };
+})();
 function 脚本在任() {
+  if (联合入口有效 && !联合入口有效()) return false;
+  if (!本卡仍在前台()) return false;
   if (本脚本已销毁) return false;
   try {
     const 表 = 候选表();
@@ -168,12 +184,17 @@ const 成就库静态 = {
   "模糊达成条件": "击杀一只“不可视之马”",
   "真实达成条件": "击杀一只“不可视之马”",
   "成就描述": "",
-  "附加奖励": "拉扯距离上限 20米→30米",
+  "附加奖励": "架势上限+2，负重上限+1kg",
   "激活时间": null,
   "加成效果": [
    {
-    "目标变量": "主角.拉开距离上限",
-    "数值": 10,
+    "目标变量": "主角.架势上限",
+    "数值": 2,
+    "类型": "add"
+   },
+   {
+    "目标变量": "主角.负重上限",
+    "数值": 1,
     "类型": "add"
    }
   ],

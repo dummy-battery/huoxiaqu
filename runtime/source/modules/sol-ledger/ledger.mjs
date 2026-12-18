@@ -77,10 +77,14 @@ export function stateProof(state, timelineId) {
 }
 function pointReceipt(anchor,archive,source,before) {
   const p=anchor.protocolReceipt,span=anchor.span;
+  const preJump=anchor.scope==='pre-jump';
+  const baseline=p?.committedReceipt;
+  const baseProven=preJump?p?.kind==='trusted-pre-jump-baseline'&&p.gameTime===p.baseTime
+    &&baseline?.purpose==='trusted-input-baseline'&&baseline.frontierUid===span?.beforeUid&&canonical(baseline.source)===canonical(anchor.source)
+    :p?.inputComplete===true&&p.stateComplete===true&&p.producer==='cold'&&Array.isArray(p.unresolved)&&p.unresolved.length===0
+      &&Array.isArray(p.eventCursor)&&p.eventCursor.every(validId)&&Array.isArray(p.coverage)&&p.coverage.length>0&&p.locationProof;
   insist(p?.schemaVersion===1&&validId(p.requestId)&&p.baseTime===span?.startTime&&p.gameTime===archive.gameTime
-    &&p.inputComplete===true&&p.stateComplete===true&&p.producer==='cold'&&Array.isArray(p.unresolved)&&p.unresolved.length===0
-    &&Array.isArray(p.eventCursor)&&p.eventCursor.every(validId)&&Array.isArray(p.coverage)&&p.coverage.length>0
-    &&p.locationProof&&p.committedReceipt?.confirmed===true&&p.committedReceipt.layer==='server-readback'
+    &&baseProven&&p.committedReceipt?.confirmed===true&&p.committedReceipt.layer==='server-readback'
     &&p.committedReceipt.kind==='input-baseline'&&p.committedReceipt.requestId===p.requestId
     &&p.committedReceipt.baseTime===p.baseTime&&validId(p.committedReceipt.batchId)
     &&p.committedReceipt.stateDigest===(before?.stateRevision??(before?.kind==='return'?before.revision:null))
@@ -90,7 +94,13 @@ function pointReceipt(anchor,archive,source,before) {
     &&span.startTime<span.endTime&&(span.beforeUid!==span.afterUid||validId(span.beforeRevision)&&span.beforeRevision!==source.revision)&&(span.beforeRevision?source.nativeContinuation?.previousRevision===span.beforeRevision&&before?.uid===source.uid&&before.revision===span.beforeRevision:source.parentUid===span.beforeUid)
     &&source.timelineId===archive.timelineId,'exact-snapshot-causal-span-unproven');
   if(archive.completeCertificate?.sourceCompletion)validateSourceCompletion(archive,source);
-  else insist(source.gameTime===span.endTime,'exact-snapshot-causal-span-unproven');
+  else {
+    const cert=archive.completeCertificate;
+    const actualEnd=cert?.scheduleBinding?.jump?.endTime??(cert?.jumpRestoreBinding?source.gameTime:null);
+    insist(actualEnd
+      ?validTime(actualEnd)&&actualEnd<=span.endTime&&actualEnd===source.gameTime&&archive.gameTime<=actualEnd
+      :source.gameTime===span.endTime,'exact-snapshot-causal-span-unproven');
+  }
 }
 export function completeAliveState(state,timelineId) {
   for(const key of ['顶层','主角','角色','敌人']) insist(state?.[key]&&typeof state[key]==='object'&&!Array.isArray(state[key]),'complete-state-root-missing:'+key);
@@ -99,11 +109,11 @@ export function completeAliveState(state,timelineId) {
 }
 export function slowDeathNarrativeState(state,chatId=null) {
   const line=state?.顶层?._派生?.时间线状态?.当前序号;
-  return state?.主角?.生命状态==='死亡'&&Number(state?.主角?.健康)<=0&&Number.isSafeInteger(line)&&line>=1
+  return ['死亡','感染转化'].includes(state?.主角?.生命状态)&&Number(state?.主角?.健康)<=0&&Number.isSafeInteger(line)&&line>=1
     &&(state?.顶层?._派生?.$剧情通知?.事件||[]).some(e=>e?.类型==='缓慢死亡'&&e.线===line&&typeof e.身份==='string'&&e.身份&&typeof e.聊天==='string'&&e.聊天&&(chatId===null||e.聊天===chatId));
 }
 export function slowDeathAwaitingNarrative(state,chatId=null) {
-  return slowDeathNarrativeState(state,chatId)&&(state.顶层._派生.$剧情通知.事件||[]).some(e=>e?.类型==='缓慢死亡'&&e.线===state.顶层._派生.时间线状态.当前序号&&e.已交付!==true&&(chatId===null||e.聊天===chatId));
+  return slowDeathNarrativeState(state,chatId)&&(state.顶层._派生.$剧情通知.事件||[]).some(e=>e?.类型==='缓慢死亡'&&e.线===state.顶层._派生.时间线状态.当前序号&&(chatId===null||e.聊天===chatId));
 }
 export function completeOrdinaryState(state,timelineId,chatId) {
   if(slowDeathNarrativeState(state,chatId)) {for(const key of ['顶层','主角','角色','敌人'])insist(state?.[key]&&typeof state[key]==='object'&&!Array.isArray(state[key]),'complete-state-root-missing:'+key);insist(state.顶层.开局配置?.是否已开始===true,'pending-death-not-started');return stateProof(state,timelineId);}
@@ -140,6 +150,15 @@ export function validateScheduleTransitionMetadata(a) {
 }
 export function validateCompleteCertificate(a) {
   const c=a.completeCertificate,p=a.anchor?.protocolReceipt;
+  if(a.anchor?.scope==='pre-jump'){
+    insist(c?.version===1&&c.kind==='owner-jump-baseline-v1'&&c.archiveId===a.archiveId&&c.archiveKey===a.stateRef.key
+      &&c.producerStateRevision===p.committedReceipt?.stateDigest&&c.protocolRevision===revisionHash(p)
+      &&c.finalStateRevision===a.stateRef.digest&&c.scheduleRevision===revisionHash(a.scheduleTransition)
+      &&c.sourceVersions?.version===1&&shaRevision(c.sourceVersions?.scheduleBatch)
+      &&c.scheduleBinding?.jump&&c.scheduleBinding.ticket?.jumpRole==='start','jump-baseline-certificate-invalid');
+    validateScheduleBatchBinding(a);
+    return true;
+  }
   const fields=['version','kind','archiveId','archiveKey','timelineId','requestId','source','span','baseTime','gameTime','commitOrder',
     'producerStateRevision','finalStateRevision','protocolRevision','inputDigest','baseDigest','inputBaselineRevision','producerProofRevision',
     'recordDigest','contextDigest','randomDigest','clockMs','eventCursor','providerCursor','executionLogDigest','providers',
@@ -219,7 +238,7 @@ export function appendArchive(ledger, archive) {
   insist(source && source.revision===(anchor.source?.revision ?? anchor.revision), 'archive-source-revision-mismatch');
   if (anchor.type==='whole-message' && anchor.span==='whole') {
     insist(source.uid===archive.frontierUid && source.kind==='checkpoint' && clock.gameTime===source.gameTime && clock.timelineId===source.timelineId, 'whole-message-not-exact-frontier');
-  } else if (anchor.type==='exact-snapshot' && anchor.scope==='point') {
+  } else if (anchor.type==='exact-snapshot' && ['point','pre-jump'].includes(anchor.scope)) {
     pointReceipt(anchor,{...archive,...clock},source,anchor.span?.beforeRevision?ledgerSourceVersion(ledger,anchor.span.beforeUid,anchor.span.beforeRevision):records.get(anchor.span?.beforeUid));
   } else throw Error('anchor-type-unsupported');
   const current = new Set(); let walk=ledger.frontierUid;
@@ -386,7 +405,8 @@ export function validateLedger(ledger) {
     insist(chain.has(a.frontierUid)&&chain.has(a.createdAfterUid),'archive-prefix-not-current');
     if(a.anchor.type==='whole-message')insist(a.anchor.span==='whole'&&source.kind==='checkpoint'&&a.frontierUid===source.uid&&a.gameTime===source.gameTime&&a.timelineId===source.timelineId,'whole-anchor-invalid');
     else {
-      insist(a.anchor.type==='exact-snapshot'&&a.anchor.scope==='point','point-anchor-invalid');
+      insist(a.anchor.type==='exact-snapshot'&&['point','pre-jump'].includes(a.anchor.scope)
+        &&(a.anchor.scope!=='pre-jump'||a.completeCertificate?.kind==='owner-jump-baseline-v1'),'point-anchor-invalid');
       pointReceipt(a.anchor,a,source,a.anchor.span?.beforeRevision?ledgerSourceVersion(ledger,a.anchor.span.beforeUid,a.anchor.span.beforeRevision):ids.get(a.anchor.span?.beforeUid));
     }
   }

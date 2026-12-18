@@ -1,11 +1,11 @@
 {
   "display_name": "活下去",
-  "loading_order": 10000,
+  "loading_order": -1000,
   "requires": [],
   "optional": [],
   "js": "index.js",
   "author": "dummy-battery",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "homePage": "https://github.com/dummy-battery/huoxiaqu",
   "generate_interceptor": "huoxiaquNativeFloorInterceptor"
 }

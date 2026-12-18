@@ -9,22 +9,50 @@ const note = mes => ({ name: 'Narrator', is_user: false, is_system: false,
   mes, extra: { type: 'narrator' } });
 const unavailable = code => ({ available: false, code, rows: null });
 
+function returnSceneText(state, timeline, time, place, start) {
+    const top = state?.顶层 ?? {}, hero = state?.主角 ?? {};
+    const lines = ['【回溯后的现场】第' + timeline + '时间线，' + time + '，' + place + '。'];
+    if (start) lines.push('从' + start + '到' + time + '，只承接截至存档时已经发生的经过。');
+    const weather = [top.天气, Number.isFinite(top.气温) && top.气温 + '℃', top.环境感染度].filter(x => typeof x === 'string' && x);
+    if (weather.length) lines.push(weather.join('，'));
+    const people = Array.isArray(hero.同行栏) ? hero.同行栏 : [];
+    const names = items => Object.values(items ?? {}).flatMap(x => typeof x === 'string' ? [x] : x?.物品名 ?
+        [x.物品名 + (x.数量 > 1 ? '×' + x.数量 : '')] : []);
+    function person(name, p) {
+        if (!p) return;
+        const facts = ['生命状态','健康','精神','体力','能量','水分','状态'].map(key => {
+            const v = p[key] ?? p['角色' + key];
+            return typeof v === 'number' || typeof v === 'string' && v ? key + ' ' + v : '';
+        });
+        const illnesses = Object.values(p.疾病 ?? p.角色疾病 ?? {}).map(d => d?.疾病名 &&
+            [d.部位,d.疾病名,d.状态].filter(Boolean).join(' ')).filter(Boolean);
+        if (illnesses.length) facts.push('伤病 ' + illnesses.join('、'));
+        const pack = p.背包 ?? p.角色背包, gear = p.装备 ?? p.角色装备;
+        const items = [...names(pack?.物品栏 ?? pack?.背包物品), ...names(gear?.装备槽位), ...names(gear?.服装槽位)];
+        if (items.length) facts.push('随身 ' + items.join('、'));
+        if (facts.some(Boolean)) lines.push(name + '：' + facts.filter(Boolean).join('，'));
+    }
+    person('主角', hero);
+    if (people.length) lines.push('同行：' + people.join('、'));
+    for (const name of people) person(name, state.角色?.重要角色?.[name]);
+    lines.push('先照存档时的原文重现当时的场景，交代时间、地点和在场人物，写出死亡记忆如何改变主角的感受和反应。不要直接从原文末尾续写。存档前的指令已经处理，旧线指令已经失效。只按本轮玩家输入行动。');
+    return lines.join('\n');
+}
+
 export function projectNativeFloors(coreChat, context, { type = 'normal', formatHidden = null } = {}) {
   if (!['normal', 'regenerate', 'swipe', 'continue'].includes(type)) return unavailable('FLOOR_NON_NARRATIVE');
   if (!Array.isArray(coreChat) || !Array.isArray(context?.chat) || !context.getCurrentChatId?.()) return unavailable('FLOOR_CONTEXT_MISSING');
   const chat = context.chat;
   const marked = chat.map((row, index) => ({ row, index, mark: readFloorMark(row) })).filter(x => x.mark);
   if (!marked.length) return unavailable('FLOOR_NO_COMMITTED_MARKS');
-  if (chat.some(row => row?.is_system && Array.isArray(row.extra?.tool_invocations))) return unavailable('FLOOR_TOOL_CONTEXT_UNSUPPORTED');
   const visible = chat.map((row, index) => ({ row, index })).filter(x => !x.row.is_system);
   const units = [], seen = new Set();
   for (const raw of coreChat) {
     if (!integer(raw.index) || seen.has(raw.index)) return unavailable('FLOOR_NATIVE_INDEX_UNPROVEN');
     seen.add(raw.index);
     const src = visible[raw.index];
-    if (!src || src.row.extra !== raw.extra || src.row.is_user !== raw.is_user
-      || src.row.name !== raw.name || src.row.send_date !== raw.send_date
-      || selectedPage(src.row) !== selectedPage(raw)) return unavailable('FLOOR_NATIVE_SOURCE_CHANGED');
+    if (!src || src.row.is_user !== raw.is_user || selectedPage(src.row) !== selectedPage(raw))
+      return unavailable('FLOOR_NATIVE_SOURCE_CHANGED');
     if (!raw.extra?.[ignore]) units.push({ ...src, raw, restored: false });
   }
   if (!units.length) return unavailable('FLOOR_EMPTY_VISIBLE_WINDOW');
@@ -88,10 +116,15 @@ export function projectNativeFloors(coreChat, context, { type = 'normal', format
   const current = ordered.filter(x => !isOld(x) && !unclassified.includes(x));
   const render = (unit, region) => {
     if (type === 'continue' && unit.raw === coreChat.at(-1)) return unit.raw;
-    return { ...unit.raw, mes: `【${region}】\n${unit.raw.mes}\n【原楼层内容结束】` };
+    const label = region === '旧线经历，非当前世界事实'
+      ? (unit.row.is_user ? '旧线指令，已失效' : '旧线记忆，当前未发生')
+      : unit.row.is_user ? (unit === units.at(-1) ? '本轮玩家指令' : '已处理的历史指令')
+      : latestReturn && unit.index <= latestReturn.checkpoint.index ? '存档前已发生的剧情' : '当前有效经历';
+    return { ...unit.raw, mes: '【' + label + '】\n' + unit.raw.mes };
   };
   const ledger = returns.filter(r => r === latestReturn || r.index >= min).map(r => note(
-    `【死亡回归记录】死亡时刻=${r.death.event.gameTime}；原时间线=${r.death.event.timelineId}；恢复时刻=${r.event.gameTime}；当前时间线=${r.event.timelineId}；存档=${r.event.archiveKey}；地点=${r.checkpoint.event.location}。这是已经提交的机械恢复，不是当前世界中再次发生的死亡。`));
+    '【回溯记录】第' + r.death.event.timelineId + '时间线于' + r.death.event.gameTime +
+      '死亡。回到' + r.event.gameTime + '的' + r.checkpoint.event.location + '，进入第' + r.event.timelineId + '时间线。'));
   const renderedCurrent = new Map(current.map(x => [x.raw, render(x, '当前有效经历')]));
   const currentRows = [...renderedCurrent.values()];
   const pending = latestReturn && !units.some(x => x.index > latestReturn.index && !x.row.is_user);
@@ -100,7 +133,7 @@ export function projectNativeFloors(coreChat, context, { type = 'normal', format
     const snapshot = context.chatMetadata?.死亡回归存档?.快照?.[cp.archiveKey];
     if (!snapshot || snapshot.顶层?.时间 !== cp.gameTime || snapshot.顶层?.地点 !== cp.location || snapshot.主角?.生命状态 !== '存活'
       || !['顶层', '主角', '角色', '敌人'].every(k => snapshot[k] && typeof snapshot[k] === 'object')) return unavailable('FLOOR_TARGET_SNAPSHOT_UNAVAILABLE');
-    currentRows.push(note(`【恢复目标的完整存档状态】存档=${cp.archiveKey}；时间=${cp.gameTime}；地点=${cp.location}；恢复后时间线=${latestReturn.event.timelineId}。\n${JSON.stringify(snapshot)}`));
+    currentRows.push(note(returnSceneText(snapshot, latestReturn.event.timelineId, cp.gameTime, cp.location)));
   }
   // Preserve the native physical last input, including continue's unwrapped assistant prefill.
   const tail = units.at(-1);

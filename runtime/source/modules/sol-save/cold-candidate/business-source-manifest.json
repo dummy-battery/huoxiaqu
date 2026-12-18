@@ -2,7 +2,7 @@
   "version": 1,
   "kind": "bounded-cold-business-derivation",
   "baselineKernelSha256": "f9150aa636ab255f42d3249fde08ce35416ce49bf93107022ada4067d2fbefed",
-  "businessSourceSha256": "b894225d0bbfe3c238ab51a29b09c19a76c47ec2810d2e38b8358240523c1f1f",
+  "businessSourceSha256": "ee1e7ceb9b9862b125cfae6dfd173365ee03ea97a6803d7913af7229ea8521e1",
   "scope": [
     "charging",
     "companion-resource",
@@ -15,122 +15,199 @@
     "combat-timing-cooldown",
     "disaster-charge-minutes",
     "narrative-travel-cancel",
-    "nutrition-meal-evidence"
+    "nutrition-meal-evidence",
+    "seven-checkpoint-capacity",
+    "jump-checkpoint-retention",
+    "stay-sleep-jump-settlement",
+    "seven-checkpoint-player-operations",
+    "narrative-notice-levels",
+    "narrative-march-boundaries",
+    "narrative-supply-and-combat",
+    "narrative-ephemeral-prompt-lifecycle",
+    "signed-prepared-march-payment",
+    "crafting-conditions-projection",
+    "native-reroll-notice-lifecycle",
+    "companion-inventory-equipment-status",
+    "companion-equipment-ordinal",
+    "round-time-plot-and-return",
+    "transport-arrival",
+    "phone-first-observation",
+    "charge-and-craft-timing",
+    "approved-play-timing",
+    "approved-play-timing-closeout",
+    "statusbar-direct-food",
+    "statusbar-direct-food-delivery",
+    "companion-meal",
+    "variable-settlement-bridge",
+    "variable-action-composition",
+    "photo-topic",
+    "route-rules",
+    "phone-sight",
+    "topic-stop",
+    "environment-meal",
+    "nullable-random-schedule",
+    "two-days-of-meals",
+    "five-day-meal-window",
+    "item-default-actions",
+    "sleep-resource-rate",
+    "variable-reply-tolerance",
+    "variable-reply-current-block",
+    "variable-reply-valid-operations",
+    "craft-on-site-materials",
+    "craft-confirmed-and-review-boundary",
+    "remove-unused-scene-markers",
+    "rule-contract-and-audio-projection",
+    "direct-plot-craft",
+    "health-history",
+    "disease-route-topic",
+    "disease-progression",
+    "health-cap-walk",
+    "craft-step-isolation",
+    "companion-care-and-loadout",
+    "craft-resume-and-mass",
+    "jump-body-forecast-and-rations",
+    "narrated-jump-meals",
+    "craft-finish-and-story-cues",
+    "gray-thread-health-terminal",
+    "jump-meal-timing-native-phone",
+    "legacy-mechanism-retirement",
+    "long-jump-march",
+    "march-and-health-prompt",
+    "route-report-consumption",
+    "history-retention",
+    "meal-march-window",
+    "craft-power-timing",
+    "card-isolation",
+    "terminal-confirmation",
+    "story-map-names",
+    "personal-food-stock",
+    "injury-location-aliases",
+    "item-use-count-priority",
+    "power-photo",
+    "elapsed-time",
+    "jump-supply",
+    "story-time-boundary",
+    "jump-stay",
+    "jump-emphasis",
+    "jump-merge",
+    "air-nine",
+    "survival-action-context",
+    "meal-portions"
   ],
   "mapping": [
     {
       "name": "环境修正",
       "kind": "source-declaration",
       "beforeSha": "177b4ad5c806eab1826ef0d0404a83403296440040e76654b182e94b57c3b47e",
-      "afterSha": "5a0dcc85bc0af3dfec72c364e11a7429bbe9a6917ccf1539abd0d8877026a034"
+      "afterSha": "13e03ebb0b8df2cc6a4828ca52a204219c832489f82e367841704c24774f7545"
     },
     {
       "name": "制作停工原因",
       "kind": "source-declaration",
       "beforeSha": "34c0bd68880f7ee6a85781519ae6b37e86888ace15db6650c39171308f392cf6",
-      "afterSha": "4cfae70c7245ce67896710f8bb8170b03e169f5557c66d130f8bc29f9e95c3b7"
+      "afterSha": "2c8f458f6cf71ba1a34ca611b9822c1bdb69fd4de4a87cca1cbfc2671ad66589"
     },
     {
       "name": "制作环境失败原因",
       "kind": "source-declaration",
       "beforeSha": "adaf98a89ccc841aed1e546de09e43602beae9735ca259a3f8d5129b6136d2a1",
-      "afterSha": "de7f5ca1afbb96de68c09c34b4850884f559dd284e941e9e43b20372fdcc60d7"
+      "afterSha": "1abc442c25a17a24524d76473dfb2e5fa74ce221607dfed27ebd77df00cc8a48"
     },
     {
       "name": "制作环境满足",
       "kind": "source-declaration",
       "beforeSha": "8a29fd84098914af26a26df83830eede3cdc8902e73a35eab9e85168bd2a70a3",
-      "afterSha": "0ff671a5831e3337fe7d88ce1e2130e6797d740ac242db1932576d167d076c33"
+      "afterSha": "877d08c04118092682f3803de6559e25028ae553a184c2f8644084e8e6bc9ce5"
     },
     {
       "name": "灾殃技能有效数值",
       "kind": "source-declaration",
       "beforeSha": "8cdd629a32f642c90e627778892786c2b385e19ba45bf0bbc0efeec2e5836f8d",
-      "afterSha": "6942c397781a6cf01632f16fb7cc7f56b1c5132be8b6d496ecaf04fe7fb2fa3d"
+      "afterSha": "dc0e509ea83e46efc8b10fbcba393285883df3bd47e88cc445f3e44ea724e40a"
     },
     {
       "name": "算响度",
       "kind": "source-declaration",
       "beforeSha": "ed9dd78ea4d5d39eace70bee63770b65e3d28f2dedc1eb11171e272dd80d886d",
-      "afterSha": "bd6456bfbcb356d3f542be3a34c4bc5fe804d538313492a50525f9138f76676c"
+      "afterSha": "c5dd8a83fccfa256e4efe9fa4d26abc143d8e0eb61f299ddb49c69d7a18ad9c2"
     },
     {
       "name": "处理制作请求",
       "kind": "source-declaration",
       "beforeSha": "f9d50b084c544816c500f63ee36521dc33acc1c3a8c18311fbca5fef5a2e48f7",
-      "afterSha": "499037af982c0967264e0146c282bccf639f5b7f4e9d7c5b023bc94952fc777a"
+      "afterSha": "d1192b23ba2dc2f7597ee5c3192390cae1a6411d18c6c7837f98e0fb6f25184a"
     },
     {
       "name": "结算制作",
       "kind": "source-declaration",
       "beforeSha": "1801d3c35565a097a0da0c6317eb87b1f1f9f538e7564ce74b790b9d0359044f",
-      "afterSha": "5fb45cc445a62302363fbaed153731485af777319e8e389910f907529a5f7d24"
+      "afterSha": "b256c0b4bf62a3a0778213f6f310be4665ffa126f2e294b754ff1fde62665447"
     },
     {
       "name": "处理生火请求",
       "kind": "source-declaration",
       "beforeSha": "6c24d7354887564f5dbd234c2bb960328ffda79a2cfe7f7ed9a8e4b6111f2054",
-      "afterSha": "a9418d9e9339053111be0cecce3292f9fdbc6098c55d878a44fe27d75ea3b932"
+      "afterSha": "c3fef8900b6b5d535cf3652a2da2904b34fc8986c04bc8d2f652ebf230d82ec0"
     },
     {
       "name": "环境有水",
       "kind": "source-declaration",
       "beforeSha": "749993b66b7df7b4a11ff9aa893d57a8251d358147a89f87630e615aa2b8d647",
-      "afterSha": "77bad03fceb3af9c3f0f3d0048ea099d44e3026fcb5887c6e7c6b1dfc868b9ae"
+      "afterSha": "9e37b082acc9a97ba6da5a4b4738c46311a149b103c1c368ecc9545c22ac2c7f"
     },
     {
       "name": "场外进食可行",
       "kind": "source-declaration",
       "beforeSha": "5f603313abc3d88664ba84b09c7723ed1aee086289bc3be148040470b8a21122",
-      "afterSha": "d114b6afa3c165e41abcd29e29ced79ee239424cd0a6e73fb5874171721d8869"
+      "afterSha": "8cfa8a3aae5c2876bac3a2c17d2ad420b0a55ed10ca9a2112e3e9bd634972de9"
     },
     {
       "name": "生成自然疾病",
       "kind": "source-declaration",
       "beforeSha": "5c81d66cfb9fb1de523872796667359da40d384422613b28fa448880f749f7a7",
-      "afterSha": "66a0a1bf92e09f8f3e683ab216b0220a96cb48a0bc9e1230ef99d94aa2adcc39"
+      "afterSha": "34c3807ac604ac1441cde47b841b46ecec86ca9151de8cb02680c79eefd895e8"
     },
     {
       "name": "疾病初始化全",
       "kind": "source-declaration",
       "beforeSha": "d89deb2900d1d6b09804adbf24b2e0b430c764d2e700a14444d5ff9ad3469cf4",
-      "afterSha": "09698fb02ebb1dc67105f920a3e51cbb9894d7cab3c79c4e8160c30c94f16612"
+      "afterSha": "f98ad2cef279afb4a7f5d168429ff036f7c538ffd2ca76448814a75ef1621e07"
     },
     {
       "name": "食物致病",
       "kind": "source-declaration",
       "beforeSha": "7d734590f51f26b408a101e56343d4af8fa0b2666343c7e0e34482df847c8e67",
-      "afterSha": "718351635548e45106f07c07685fa09dceda9df1da4d154cb5c74027ff96e2f4"
+      "afterSha": "e6ef78fcf8143c74f7c02573e3c67ef3470d78f6b70af1866bc68f6ca7fe726f"
     },
     {
       "name": "宝身份",
       "kind": "source-declaration",
       "beforeSha": "a0781b9f1f7a180be09930df432995f7a3e5363d414eb7a6dd06a0b9398f6848",
-      "afterSha": "3163056d80bf4f75dd58a12ec069e166dce03ab28d22b8b55bda565f33f69d66"
+      "afterSha": "82eef7f1693a58dfcb719002c2f84bb7b9fd1c6f04adc88e197f15a7e8eeaa06"
     },
     {
       "name": "按身份取宝",
       "kind": "source-declaration",
       "beforeSha": "c98310e715f339659e3fc56e84178105bb147943294ea3cbfaffe31e66a81645",
-      "afterSha": "0f59c37eeaab3f9dcd7def0df853d1b80a6b90f3e5ed9f25082b1a4eb50cdf5e"
+      "afterSha": "3e92bbf3d3fa039b0544651d3cc5daaebc268cae31d7e83c00ce3748c39ed356"
     },
     {
       "name": "处理充电请求",
       "kind": "source-declaration",
       "beforeSha": "77d770e4eec45956eab542e8141d07de808c68972fddd4fd1d871049efc3a3cc",
-      "afterSha": "4dd22f694c1a4123da9e3c0294cddfc2eabe6b40ab194ce5b866af1dad58e751"
+      "afterSha": "68ebed181bb515ad4075f0aaec74ec8a7daf1a350b8566d50084b7343ca3f3e9"
     },
     {
       "name": "充电宝批次供电",
       "kind": "source-declaration",
       "beforeSha": "aec6591b168ffa59acc5e5d9ebd8c7bdf501a3f36c3474457441f41f0b7fcc60",
-      "afterSha": "282745ce08440221711f7fd329c73c1d68513d65485cdef75e4c3c201a075458"
+      "afterSha": "3116d6106850df521bc62c2076dd565ec384338bbbb9cfbeeae620e310c5b6a9"
     },
     {
       "name": "结算设备",
       "kind": "source-declaration",
       "beforeSha": "6d1c28c653f12e9a71696010f5ac5c0a9417ea10e0e2d06068140f0c12f039ab",
-      "afterSha": "79ba34389a1d4ae8c7b8a765eb8acbd9bbaae1457270688c7f1796af3ec896bb"
+      "afterSha": "a686ae78874fca368fe5caf2a92a0422605c7ab1b759894b862942c87f1cddd0"
     },
     {
       "name": "处理使用请求",
@@ -278,31 +355,31 @@
       "name": "节点情报",
       "kind": "source-declaration",
       "beforeSha": "80a7de91742ce609f37d3a7f914c20960caa4b0598e6e824594fec1baf018a05",
-      "afterSha": "e24f2f726bbfb32e62cf5516f4d0838a4c2a1220c669e5462f6e7bc5210778ae"
+      "afterSha": "f1f467e805457fdfd28f03dad2b2118331d01c9e5fa3d6805080f3f9a1bdbec0"
     },
     {
       "name": "相邻节点情报",
       "kind": "source-declaration",
       "beforeSha": "3b79b372e2b0a53b9eb36090049c5254b5946e80ea7c309b1b6ab53775fba34d",
-      "afterSha": "4e70645ce1cc3349e1625c5079402f840e5a5ef44bc0c597b3d8d3897be51a34"
+      "afterSha": "1b8d95963b10119532379a14fe30b6b82144d0b154e2e42615ecb473b1629e95"
     },
     {
       "name": "待办提示行",
       "kind": "source-declaration",
       "beforeSha": "1e191103ad08d616a20d67aa338edb3c7f46928aad2264471e9809c6c823ffd6",
-      "afterSha": "771a4f809eef662b2a793c3a033d9b918a1d5526ba138a2691d5350da231e3e2"
+      "afterSha": "6c84e7974e621709706ac98fa2dcfdb558ea7814e2ee15671d61c59b8b30053d"
     },
     {
       "name": "结果提示行",
       "kind": "source-declaration",
       "beforeSha": "8aa0212419bcbd2193c0c23f1da3ab339bdccadc1ab78b471323b732496379bd",
-      "afterSha": "11cce0c05118a0d81856046e9d32267eef2666288aa58c420931da8460825a22"
+      "afterSha": "f498eed2692853d6055914b71177c9fcb3693db8f50c28a03708295a8979508f"
     },
     {
       "name": "同步待办注入",
       "kind": "source-declaration",
       "beforeSha": "73f92a947ffa2959170c4b01f1940d01d080fcab564bf2b68ce5f88ac032d559",
-      "afterSha": "d051ed5bfa5be4a1e812d8500a800a033739d8cf0b482c7c7e1af666e0c25c86"
+      "afterSha": "e6d7c21010d89d39a65b7f9d205546ed53030837ab88e5259fb7891ac0c2f014"
     },
     {
       "name": "节点相对方位",
@@ -326,67 +403,67 @@
       "name": "跳跃结算副本",
       "kind": "source-declaration",
       "beforeSha": "a3247f3f40e08c81e04fbbcdf80d8d7777edd4f7cabf700f7743ecf048cb3621",
-      "afterSha": "b1156a09c0dba1a095184b836e4c7cd3ae8501e1fba99c963c6a99906480cec0"
+      "afterSha": "0e8fee0e7b598466a3c6eb3a61a4cebbf656c8f58c1458addd731cf137dfe846"
     },
     {
       "name": "跳时原因转述",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "f62454dc9fb7f600c78f6ce81f0c6b0b2389aff97b42b4cbb3c3b00c34e2407c"
+      "afterSha": "69b4086a99fd39bd0d3c7225199c6dadaa04eda8ff2d15a48c4d0d8f92bb8242"
     },
     {
       "name": "记跳时剧情通知",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "365a4a84515a92586650a508d1a81602d86fe2bf97e5272e3ffbc6a92f5c2915"
+      "afterSha": "c181a4d131f19499bf42f4d79e172224c48615a970fa4059a34b93d549678e6e"
     },
     {
       "name": "本次跳时通知待发",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "37c2fee193155df11c33361ce812c133a0f803bc7c64ec686f748843ac874512"
+      "afterSha": "3311c976529bc02cee594d34167b0dd47ce2935d2ba228aa92e07f5661a913fd"
     },
     {
       "name": "剧情通知仓",
       "kind": "source-declaration",
       "beforeSha": "a732b352c51ffb888cc12aaf7c75536f2c7d4c15f3b15aa907bbc27538f80945",
-      "afterSha": "5035cb9680fc7d08303b1893eefe86ce5b1014bc5e2d87e6398d3bd483683b87"
+      "afterSha": "ec06e4c4b99da85a416a9d91ca75f57b87d851fac849e8373a64d1eb7838d6b2"
     },
     {
       "name": "路线待办失效原因",
       "kind": "source-declaration",
       "beforeSha": "ddaf135f0472d6e29c8270cd557a0c976da8050e2d0c8ee3a9a8b5360bd3900e",
-      "afterSha": "67dcf6cf48d00facfc03e7a4ad15674478395d9883d7c893f92c152f6cd0bb83"
+      "afterSha": "4828745be78b9f28f26be1d7c185c129dd52a159b51d432212d2530fb8005bef"
     },
     {
       "name": "规划链校验",
       "kind": "source-declaration",
       "beforeSha": "39e1e46464510f3e71066e723cf4e4c4681819b2d9a1ad36ba374cd3fa44298f",
-      "afterSha": "2926bb84405d9db9d84e018a26405e1d1c8d7c2a5d806e99cff721d0f93aa6b2"
+      "afterSha": "09426464c2c0afa23292de6a9def555e19540ce3b9e628316b16f1b69edf365d"
     },
     {
       "name": "规划失效检查",
       "kind": "source-declaration",
       "beforeSha": "5d43bba30fba887884dc6ec2de9f072669162f6182f2ff816d7b9e3b2a2a4d03",
-      "afterSha": "f529e1b64f51da17c27f0327afde8ab2a54e56f10e78b0efe15c28a063bfb3c1"
+      "afterSha": "fcdd790e2ae0be41203d8afb7ad3955f816324d929ecf26781edcfb420c999e9"
     },
     {
       "name": "路径移动副本",
       "kind": "source-declaration",
       "beforeSha": "1b540d5a0568cd80104840e9ae1c9d117906477f70e69eb4fd8897a7f10109a5",
-      "afterSha": "7b96899e795271d1ef1392cb043d1e3a89132cd1cdd27367f47ee9b64379c2d4"
+      "afterSha": "814f9084e714589878213a565e3a70019f91b4e26656b36b9ec2d27c5c081050"
     },
     {
       "name": "路径推进结算",
       "kind": "source-declaration",
       "beforeSha": "295dde36cc214bedbece9ca79319ceda0b11b5df05afa2e5c0932931554e9747",
-      "afterSha": "505d2c73d9c573538573a58951b0b74d0e5ad449fa6945a5a91d1e71941b4656"
+      "afterSha": "1a1bf36ab5589d59fec2ef6353f2f7dd9b7506ee221b16ea23868bccdea09e37"
     },
     {
       "name": "补投影开局态",
       "kind": "source-declaration",
       "beforeSha": "9290dff45c227160d074d539236239a0590bb4395636363fd016cd3456352201",
-      "afterSha": "0ea17b65ca9709f853a4c0d11739ed1c7df055fda477a3f48f0c0907de74f220"
+      "afterSha": "5132082214b7283b5811e3451658b3e87d48aee61bf0767fb99a73684d4aecc1"
     },
     {
       "name": "variable-declaration:地图默认",
@@ -410,13 +487,13 @@
       "name": "校核灾殃技能发动",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "2d2f0634e9da62a343ab5532ec4e1cab89193b37b2be31125ed9be68570fe008"
+      "afterSha": "6612f371a71cbac1ffc7e600db3424db275f6e03b564f388b864d4aa404899b5"
     },
     {
       "name": "灾殃技能波及结算",
       "kind": "source-declaration",
       "beforeSha": "bbc6a51bfcdaff1e431b83bce62561874b4f83ba806b0b4762f65c94cca9b55d",
-      "afterSha": "7c3bc469e3bd4ee80d81b5c3d4332d53033ddb449b1e30bbbb68525dfd3c973c"
+      "afterSha": "0cf588aed0c47069331755deb65972ff6f58398ef4efdfeb86f8dbece15b8610"
     },
     {
       "name": "架势行动原文",
@@ -428,7 +505,7 @@
       "name": "取战斗架势身份",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "d546bc5c41df4c99600a315da4d907f21e62764587a412bcba8c33cf97a8d15f"
+      "afterSha": "20e7399c5c799528fd5b93f2ecd08ee2f39059f3c3b054a01e28746d1616a301"
     },
     {
       "name": "同战斗架势笔",
@@ -440,7 +517,7 @@
       "name": "结算架势",
       "kind": "source-declaration",
       "beforeSha": "9e8e2d9cafb892302820ec82bbd0b95fe8b4c356536f8d61b39e91c02192e6e7",
-      "afterSha": "ea3cbf32c7aee866cf4b8ac471b8ad4f8c1dbe0be0feddf34367584102880947"
+      "afterSha": "561befa9badd543489f7f5c9cd8992ba9ce04786413837298beaa2c8a2554217"
     },
     {
       "name": "createNativeColdSampleFactory",
@@ -476,13 +553,13 @@
       "name": "行军取消身份",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "accb45ee279598e24239857e60131ba59d60ee57244b66e9fb4893849768c600"
+      "afterSha": "86c2d8ff6b7b37e4b67177d108b8729a8cf6a9042cef2aa8eb986737090eca3a"
     },
     {
       "name": "清行军取消状态",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "df9e8afe71690c1e0a8d8da3ade40e369210adbe81aeff8d65d466a8cb77781b"
+      "afterSha": "b61d13ba91df21f83b594bb917f271b7db93a12903fac9384a12b2c3341a09ad"
     },
     {
       "name": "清行军取消",
@@ -500,68 +577,3070 @@
       "name": "营养类别列表",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "0918d62935552c5d0c9b765da6e7ef5cc1260ef6919a8d6e5477ce2f2fa804ed"
+      "afterSha": "e49e356cb267f2c6d682ccd6e10999cd9cb831b7154996a6dd6cf804b33e7e7b"
     },
     {
       "name": "饮食日期",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "784f1be638367106fd6f808bf4e5e11a2cede1158f2b91f466ad0156b8c04a8a"
+      "afterSha": "09bd1e6a848c6f46251d16b2641c6a2bc63f4651b7111a3745e62ecb38cab777"
     },
     {
       "name": "清理饮食窗口",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "2f038b93a3100af74e6725b8997c390ebf443b11635737721ac6c09457d3fd8b"
+      "afterSha": "6bbefdd3501229b698488c015ecd51b582cf11c87f9f123dc49662dfb62d1b9f"
     },
     {
       "name": "餐次仍有效",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "78f33501e87467e836b206411fcf9cdf6d499bcac0a17d073a324baec4b44efe"
+      "afterSha": "4823edcd96dd6b9c19819a2309adaa3fc667964806ad7156ce4ad282bec0765e"
     },
     {
       "name": "清理已结餐次",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "b0a8e554846e7b5a770877d935cc9014c287c674445e773f9ba36c1f45d57249"
+      "afterSha": "0e5f94dff636141d7fde66dc4b190e56b2babdb94f88cc10321fdc2e2db0ef22"
     },
     {
       "name": "补最近三天",
       "kind": "source-declaration",
       "beforeSha": "bf75bd158344fbe9c8c114831d22908827195e350d3fee1ced5f4e3859cf2bf8",
-      "afterSha": "e87e541d7cb988eacc25db65bb43626d34d83e986dc299d8f2deb581d58df1a7"
+      "afterSha": "93990c0f4e347d0fe49bf3235576ee6a1592d49dcd253398d45e36c8a1071f2f"
     },
     {
       "name": "登记已结餐次",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "0722c103b7ee1557c68b0e380eb466c861d47e52199374b73177da7b2144c7a3"
+      "afterSha": "4a957c6e7df665106512a0934b3debf91c6bb6be6b83ce5b385ca74455f5bef7"
     },
     {
       "name": "处理营养补记",
       "kind": "source-declaration",
       "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSha": "38905d293803a74c10c042380204102d260e1a1ff439bb9f252185f25757508a"
+      "afterSha": "42a41c7dcf2e09a0f52dbd2bb3a4a990ffabeab220ca1e1f3d207daa66fa7d2c"
     },
     {
       "name": "冷原自动进食一日",
       "kind": "source-declaration",
       "beforeSha": "e054dbd2fb3af8502ddfa3425f2554add18871eeaa6cab750d7c7c25a71d13cd",
       "afterSha": "dcccfb3b75381c620fe92cf81aa2cc60c72ee81322f93c6ca9b40e7a9b8907fa"
+    },
+    {
+      "name": "digestText",
+      "kind": "source-declaration",
+      "beforeSha": "4b8b520ae3168f1416abd28ff806581f8ad6a9d669d8915e2ffa1aabb4244e7a",
+      "afterSha": "ce79d750fca7acb7af16878b163652ebd288f63d3ea724d36fb9927db1254569"
+    },
+    {
+      "name": "proveColdInheritedLocation",
+      "kind": "source-declaration",
+      "beforeSha": "31add2e81f601e551cee765d6363e17944fa2479f8ea9fe333a027016c2cec48",
+      "afterSha": "dbce07cd2015eac7c000602a317c64f83832893aa839c1bc3719f126d816ed7f"
+    },
+    {
+      "name": "openColdRequestEvidence",
+      "kind": "source-declaration",
+      "beforeSha": "f72aeea06095dfc7c0b79d2407c544fd4d08f59c08c4b862dd1239d3e851f2a8",
+      "afterSha": "d8943ba095b624a028b2e681e24498549859e785c3e65f53164b5c49d87982b7"
+    },
+    {
+      "name": "verifyColdDeathGate",
+      "kind": "source-declaration",
+      "beforeSha": "e87fdc4c99f96cd2a3bf0f19fdd2ad4451fbab5d4178117d8dab07d579b74240",
+      "afterSha": "52df437410b8eb90fa20d16d4b389463ae20dc95afb2497efc06ab3e73403abd"
+    },
+    {
+      "name": "createColdMechanicalKernel",
+      "kind": "source-declaration",
+      "beforeSha": "8a37ce842d690fc4dfb10aa92f91201ac4dc41940254ad24084ff0c203be004d",
+      "afterSha": "6c05cee9612576e93e95d3e63fe69c262f02f26caf94ff342e30503bfe56ea89"
+    },
+    {
+      "name": "结构化环境汇总",
+      "kind": "source-declaration",
+      "beforeSha": "a777b9c68912f62ea3aa92471ce009fec7cbe7e6c6aac8835c1e74a8387e5107",
+      "afterSha": "b2e42a0b6316b33a381d2bf21667aecbe96d151f60aa8c91927caee06127ccf2"
+    },
+    {
+      "name": "结构化环境需求",
+      "kind": "source-declaration",
+      "beforeSha": "8d23636f051ca26ed740056cbf1ac3820e8eb830ca424a27e3c6378a9853301e",
+      "afterSha": "ac1794a8c3fee0029f765ed703acfeeb2f7290b0e92efe7e5b71e4c4a7f2fbce"
+    },
+    {
+      "name": "结构化制作环境判定",
+      "kind": "source-declaration",
+      "beforeSha": "b1ac8d4e27a30399451730ea9287b5dfc73a2f41bd53e4ab95a44f60eff744f7",
+      "afterSha": "1f3774f338015e499f681ecfce22d6c9598b55b4a2a509778a16d21554a107b9"
+    },
+    {
+      "name": "已定义疾病恶化明细",
+      "kind": "source-declaration",
+      "beforeSha": "49aff279bbf28d783d59c9227cca4207ab89f248fb59c65a354913346e53f68e",
+      "afterSha": "9d0162c9f59a53953f0ad7ef086cb51b67bb07211e6efbeff11c2d15418fe90f"
+    },
+    {
+      "name": "应用已定义疾病恶化规则",
+      "kind": "source-declaration",
+      "beforeSha": "02a7fc558c92229e1bb5c34cec9848edf7388e8d55e0ed12e3d3a2343868878f",
+      "afterSha": "ee1391d82fc141a607330e65e650fa215ae99793f767450853da5e42299ccacc"
+    },
+    {
+      "name": "应用疾病治疗状态",
+      "kind": "source-declaration",
+      "beforeSha": "50243743de45425b29890a0a2462d7a65bb2f980bac71408712a13f3c79b453a",
+      "afterSha": "4624697518de88876ff45c285126b0248b431691ca1e89c8b3243f8c59e3d363"
+    },
+    {
+      "name": "确保腹泻水分效果",
+      "kind": "source-declaration",
+      "beforeSha": "07195f0834d1e8653504883123b5d44ab50a7b3381b7e4182bd02982891b0969",
+      "afterSha": "80013dfa85d032f62ef1681978633ec5bf0379025726aa2d2947fcd9c763c55e"
+    },
+    {
+      "name": "铜毒通知仍有效",
+      "kind": "source-declaration",
+      "beforeSha": "8361d570d3400118814eef9e061d5f088b3c93e4763cfc9d07a6f793a138a741",
+      "afterSha": "f10e3efbdcbe736fc6a78a6d58947cc49ae97a2739684e32677b5686a13bf831"
+    },
+    {
+      "name": "维护铜毒状态",
+      "kind": "source-declaration",
+      "beforeSha": "ac40401711851d0585c6a0aaa763ec9444ddaa5aae2ddfe89970a9fc55f0f86c",
+      "afterSha": "e0319548032adb20efd4815254813f363a624370ee68ac7c034133aa8139e7c3"
+    },
+    {
+      "name": "结算铜毒",
+      "kind": "source-declaration",
+      "beforeSha": "5dd54f03a2655486ce4875fdb8fd763e76b5dc81dbbd4a48cc83f682cea42a3b",
+      "afterSha": "53aaff20a7e63e59c33e22dc1a5f0fcf5815ee19d69baffcab08230b49c072ca"
+    },
+    {
+      "name": "清理铜毒待发通知",
+      "kind": "source-declaration",
+      "beforeSha": "676aa944f3ce571c0b512ab977f59886a00e61ce3911a0196f745e90fcc4bbc0",
+      "afterSha": "727ac279750ff13df2be9840e796da5c65203b4f3bd4cba37214c4d1689da33f"
+    },
+    {
+      "name": "记制作停工事件",
+      "kind": "source-declaration",
+      "beforeSha": "14f278f1665e537462fca2286b0e166801f453c20dcd5d3fb7c36b8b64ec5ee6",
+      "afterSha": "16862aab85d1624c02982f6584916bb0c9ac31e687c474c5ba006b44e9fe55b1"
+    },
+    {
+      "name": "制作状态账",
+      "kind": "source-declaration",
+      "beforeSha": "6f52f73c4ade47e4a1dab793acd76ba93c4badf2f1a760ab94b885da0887b378",
+      "afterSha": "2e1c6db77e69369106b59a501dbc1d1caf7ae0f11b29a3be351fba78397c6b55"
+    },
+    {
+      "name": "清制作状态",
+      "kind": "source-declaration",
+      "beforeSha": "2f25bcb8f55cd79f69a548aaf386fc577794d1500e30d04aae3913fa12ebf3b2",
+      "afterSha": "ab25185274e699fd930ccba9e326b7a1428ae818a8c552c4ef8f6e4d5235741d"
+    },
+    {
+      "name": "清扫制作状态",
+      "kind": "source-declaration",
+      "beforeSha": "cdad74930e37a58f977a65fa1f06919a5232f5b1153f395a9aac6651445b8492",
+      "afterSha": "2a594cf6f87a825c7e787a2b1647b011fbf40697b044aafa851a46019c7cd215"
+    },
+    {
+      "name": "记制作停工",
+      "kind": "source-declaration",
+      "beforeSha": "9963a021ef1f98a0e89d3dc0adcdb3331e5b73e0fd23d72f44bf0e624ec1e1ae",
+      "afterSha": "0377067f2762b4d93073fe79ddd422511d0a4c53a14f3946e469e8c7f1454552"
+    },
+    {
+      "name": "记制作完成通知",
+      "kind": "source-declaration",
+      "beforeSha": "ad1f7912d892025a8e3df42eb09017fc0bb81a3ed3baeb7808f780da614bce0e",
+      "afterSha": "1ed834b5e0294117ce0b8dd90569fac07304d27e9cfbb440b572c89769c5ef0f"
+    },
+    {
+      "name": "撤未交付制作停工",
+      "kind": "source-declaration",
+      "beforeSha": "536134b7022aae781332fee693d68fe2b1a2d7db7ccbd374f08c140c0d1f72fa",
+      "afterSha": "f268295c1128a04b69d858b0f546c178c3dde74500e1d07a80beaf10cf25cc19"
+    },
+    {
+      "name": "用药病名可读",
+      "kind": "source-declaration",
+      "beforeSha": "a1c622ad858fa11c084cfd0a24173e5329551cecfdd836d86ae1f5b1f6deea46",
+      "afterSha": "8d0ff305b73ff1b3d157be3ddbb80e2426bcbe719ae200bc79f9a9dcc706c092"
+    },
+    {
+      "name": "用药部位命中",
+      "kind": "source-declaration",
+      "beforeSha": "4c2ccbd865886b90e07f0a521a6c85d9f75c3db2536c71eb46189fdc49067ce7",
+      "afterSha": "2e5287bda927d093bb9224288abc663a461b84d0cf3ab07e7b936b12a9e86234"
+    },
+    {
+      "name": "用药适用命中",
+      "kind": "source-declaration",
+      "beforeSha": "2ee7bc3f9dffb0f1295ee1a12f42a60fd75227cbdd6f05a4f2b8afe7ee6d59d9",
+      "afterSha": "db2612d9040c00d3ba33ec69bc2042e90b919766fad1e950f44a7b6fb5dd40ea"
+    },
+    {
+      "name": "选择用药未治病症",
+      "kind": "source-declaration",
+      "beforeSha": "9d5e1672807304134771e86071f7b851bfda9091e8efbb80439b85e02d29bbae",
+      "afterSha": "0bb88a783f51349abb59ac3925ea760716b3d171e1eef01f1befa49fd8297826"
+    },
+    {
+      "name": "第三批结果事实键",
+      "kind": "source-declaration",
+      "beforeSha": "afd1b22f75f82c36016b0678feaf422e43a8856699a822327a816b829c672a17",
+      "afterSha": "b0875281843234e109aa941ba505135eb72db38761178da606dd521e0be01ce7"
+    },
+    {
+      "name": "记用药未治通知",
+      "kind": "source-declaration",
+      "beforeSha": "0a195525033fbdb76747c3c168f678b460697bbba0b87d89e5a8ba799cf577ce",
+      "afterSha": "6f5878470192450916996f2d85c8ae49aed870dfc6cc44fd073497d7f46c6e49"
+    },
+    {
+      "name": "决战重围现线",
+      "kind": "source-declaration",
+      "beforeSha": "daef384b55a5402db3cc640932d04f4ccede1a8b2a57a5e3b94dbba0f7abcfd8",
+      "afterSha": "f9cd45fca5e4b7944ef34fc8f8b63df9b5fa2ce4b48ead3d565fcd9be6dd5a35"
+    },
+    {
+      "name": "记决战重围事件",
+      "kind": "source-declaration",
+      "beforeSha": "1648f8354f1d7958739bb4ad37312abe1ccafb12b66fabdde0cf395eb700a3df",
+      "afterSha": "143813b58d725633e67bcd078e6e9254da844d1fe1304307f8ca66ccf3a1a895"
+    },
+    {
+      "name": "记口罩耗尽事实",
+      "kind": "source-declaration",
+      "beforeSha": "c05dde0efdb4bad1ed8b22cd959db309b77c30d99e5bd817c03f609c308e148b",
+      "afterSha": "f29ae9424760b5c2ee406fd8b704e08826dee94f75b2ad4250afada0b3e76e62"
+    },
+    {
+      "name": "空气感染通知归属",
+      "kind": "source-declaration",
+      "beforeSha": "63aef65afface253a68bc322e52c5598878de286ab5e840f3be706ebcf2118a3",
+      "afterSha": "73f0e34cd56912bca03d6d5ec1cbf07949df13721febbbd4293c6280f26594c1"
+    },
+    {
+      "name": "空气暴露感染",
+      "kind": "source-declaration",
+      "beforeSha": "2778d840633e277718a3799cbf54ba52762336a0ecc0aa8d986aa3fed65dffc0",
+      "afterSha": "b0dd4ec9f3bd4671ac68ff9a3338b8d1c5196d83ef925d6dde867fd4cf67d1d6"
+    },
+    {
+      "name": "发食物新病通知",
+      "kind": "source-declaration",
+      "beforeSha": "673ef8bc2295e68c3aed2b14bb0ad4fb145836470a70dc4f7358ca24358f203b",
+      "afterSha": "08e4cc923e8b41dcaeb70db08a7fdfae1d9edf5292bed794d70405a0b88bfbc2"
+    },
+    {
+      "name": "剧情通知归属",
+      "kind": "source-declaration",
+      "beforeSha": "205828add44bb161b6d8c5e859f5190c2546f060b48935e7255e03fc0415f102",
+      "afterSha": "8b917ef63b0092b496ebf8e7e7f5a6de52d6f2f42bb747c96e68032b5c6a4c1b"
+    },
+    {
+      "name": "新剧情通知",
+      "kind": "source-declaration",
+      "beforeSha": "828e80377656ea1e4c28321e3c0b883a2c75cff9ea3ed78c8837e8af61ec3079",
+      "afterSha": "ecd643e6151f934d015537f17bf8eb011cc58b8631bee4a060dc010ef7e9cd7c"
+    },
+    {
+      "name": "记剧情通知事件",
+      "kind": "source-declaration",
+      "beforeSha": "6b73c11f590ee0553fcd4f3d244b9002644548327b2797b086dcc49605eccef4",
+      "afterSha": "7748cd33d64036db066d299a372c8371e52e1fac63c2c391c15067943d99c9dc"
+    },
+    {
+      "name": "同步记剧情通知事实事件",
+      "kind": "source-declaration",
+      "beforeSha": "2190ce7705ca34825110f8391d3e29b69298054fcb5298e6b8c69f3fb3ddffb7",
+      "afterSha": "110e61c9f86e425ceeed382a0fcaf2a55fc64895ee7c048cd5f4b1613f883bef"
+    },
+    {
+      "name": "冷代码绑定取样请求",
+      "kind": "source-declaration",
+      "beforeSha": "93e47080d11f16ff159061f8b19cebe93ab4cc0e75de4541b568794cfa0cdaa7",
+      "afterSha": "3d6883ea4b11fba1ecca1f088621df3fc82a17b712171cf314640cfa9826242b"
+    },
+    {
+      "name": "冷记录开始",
+      "kind": "source-declaration",
+      "beforeSha": "7d5bfca8615b82e02c1ae6c4948e50a0df9fd62ff67623193607842b4ed34e2e",
+      "afterSha": "e86196232375499fe0a88077ddbd781e159dc202b43ef4836a171ec519169915"
+    },
+    {
+      "name": "冷记录随机",
+      "kind": "source-declaration",
+      "beforeSha": "8fe2b5f10131110f702f276a78f9aa24848ced085d66ff657c3f39287e88836f",
+      "afterSha": "47254129d89404cd1142c95d717d45030878e2d86adf6d35b8f9c842867019c9"
+    },
+    {
+      "name": "取共享接口",
+      "kind": "source-declaration",
+      "beforeSha": "d2c4eec70f3173d20d365991a031a137ef24f3e0e9a608f2ce2dc79ccdf8c67a",
+      "afterSha": "7de5ac81ccfa3935aa42c3e3b61422acd8a73674e97122e157ed00fb1ef4216f"
+    },
+    {
+      "name": "结算",
+      "kind": "source-declaration",
+      "beforeSha": "d167d6e00923bd357101751723374e756ec40d081d0dd1575039c6db1661beb8",
+      "afterSha": "83d326aab2d387bda0dae0be8ccac6ac4338512c5e120d1958a626573101b1fa"
+    },
+    {
+      "name": "跳跃结算",
+      "kind": "source-declaration",
+      "beforeSha": "812bb61356a5a20af0e7d5cce4c2de65051f30586b83e89bec07fdc27d7f9e4a",
+      "afterSha": "77b1fcfde5f1733007ade715126559a2d06265d0e32e9b39a1710811075961e7"
+    },
+    {
+      "name": "处理即时请求",
+      "kind": "source-declaration",
+      "beforeSha": "d24500f6302ff3f797fb44cf0219a175aaddf2a49f95585eaec34173dd99fb38",
+      "afterSha": "a399e2116487911a4d92f7ab261a860a0746e7fd232c2f059e1a7212dbeba8f3"
+    },
+    {
+      "name": "路径移动结算",
+      "kind": "source-declaration",
+      "beforeSha": "6676f44c7a6f9242d186ce59e813c40e3c6b4e491ffc5ca47f9f91d4db27b370",
+      "afterSha": "6de725ee8f4c8dc283e8edb6a77988a977a1c0db91849f2e5c30777a9c7e5e85"
+    },
+    {
+      "name": "记录跳跃进食",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "a61a6990f2efa8520b17cc8faa4ae18e76f005b2f2c13cce0324b95a000af800"
+    },
+    {
+      "name": "冷记录完成",
+      "kind": "source-declaration",
+      "beforeSha": "3c0775c9a4ceb593a8f0fca324edec79f833456bff8632364d0c19f55a309523",
+      "afterSha": "e054fd927a3462da385fa34ff421541995662ac99b0c6d57ae96082809683803"
+    },
+    {
+      "name": "冷代码自然段记录",
+      "kind": "source-declaration",
+      "beforeSha": "5759616db4f9eee879072d678eff62e01caa350e38aa4416563ce2b695e87dbc",
+      "afterSha": "05556c00d492bd89b006dfe73d5342f5442747d2781295e7237a9b31eb1dfa4d"
+    },
+    {
+      "name": "脚本在任",
+      "kind": "source-declaration",
+      "beforeSha": "c3d0b46734da0dc608134aaf6d0d726e5c4f05e99d62126fffe3d5379a2bd2d5",
+      "afterSha": "8a825f35face2c9b8f460287091acf88820b3ddcab5ed84121a938c9544bb2d2"
+    },
+    {
+      "name": "脚本退场",
+      "kind": "source-declaration",
+      "beforeSha": "f16c1622ca9da9b756cdca681d9ecf6f2f7b17c66855cdc6e34276368043db9d",
+      "afterSha": "6afca0739eabc9b1c7c1489e1ac9b20df4ea9d8eb2e30f2012380d39128e71db"
+    },
+    {
+      "name": "脚本销毁",
+      "kind": "source-declaration",
+      "beforeSha": "d100f6b51b7f5994b1fdd3af3f02623076fe778a22dd410e13bca9e2db522c19",
+      "afterSha": "87f4dafc2c0cc5069019eee13692e27018198d961bd0c0a18e031b368de59c6f"
+    },
+    {
+      "name": "背包零数量清理",
+      "kind": "source-declaration",
+      "beforeSha": "bfd95f18d5f2485ccaf586095d6c4156416615f2fcc43ec4c3a1cc1b15637844",
+      "afterSha": "8e98181c2aa89de6ea8b251ef24d36ad99b65750bda78f92eeb0d786e3c2eb32"
+    },
+    {
+      "name": "背包去重整理",
+      "kind": "source-declaration",
+      "beforeSha": "2d6fb30fedf0c1feec26e85a67b8393715cb173de9501dc87b881e9dc7429700",
+      "afterSha": "2caea0a7e01bbd0a7d95571b05e09351589240ed2d4811cdf3340bc4e5149ad4"
+    },
+    {
+      "name": "环境告警",
+      "kind": "source-declaration",
+      "beforeSha": "558354c6090f433feacb424e7fc0945682296d8d6832b657a10b58c715879fd2",
+      "afterSha": "86a79131ddab37677fc507dc8dc4e346aede58834b4fb9cc11e5508f93a8a0a6"
+    },
+    {
+      "name": "算环境感染度",
+      "kind": "source-declaration",
+      "beforeSha": "fa54fdf80f86d77a7dd07501f5f4435697913d67fd13b6e7c76d467d5b0e9c88",
+      "afterSha": "a3a98d94443ebbbc88087490a0883509cd21d160d02ab27045823781689538c6"
+    },
+    {
+      "name": "同步环境感染度",
+      "kind": "source-declaration",
+      "beforeSha": "7bf0e8e8a8706d899ae3d25af602742b60ec66c18779e5dcb05e7de09e9c1b4b",
+      "afterSha": "81de9760a4b2f17a10d17ac7a208a4026ccf93efcf0d63f6534b91fcbe2a3874"
+    },
+    {
+      "name": "算当前时段",
+      "kind": "source-declaration",
+      "beforeSha": "e6a28b6adb381bfe552f7495084afb4a6044251c6c8aafbd1d250a973fc8476b",
+      "afterSha": "37fd2fdfd563875d5894c38f7dc965d54d4704246afc2fc53e34bd815438d567"
+    },
+    {
+      "name": "算下一时段边界",
+      "kind": "source-declaration",
+      "beforeSha": "2d5eb32dd9cb6063e02e307295ed69b83dd07c757a4f3a5730791e08eb1caeaa",
+      "afterSha": "65f7138dcfc78115f2279051dcb91ca46f638bbd75574474762dee650b69e731"
+    },
+    {
+      "name": "算6小时边界",
+      "kind": "source-declaration",
+      "beforeSha": "95b40ebefcdd5c6a5bd4f3b16a183e1cc13d49d232a426da08e5e2eace752748",
+      "afterSha": "1d982ea56bcf3ab8c7356486888d8a40ab4ad768394b9235ffc63ab62007ab6b"
+    },
+    {
+      "name": "白天分钟数",
+      "kind": "source-declaration",
+      "beforeSha": "a1e7159323e76f742d346e0ac9b2648ec2501ed0a083fc004f1c5af8f4a9903f",
+      "afterSha": "68b59e41bd55ad87d8bd95f0cfb150eec0efc58c2df53493dc7317721ac412c9"
+    },
+    {
+      "name": "查找路段",
+      "kind": "source-declaration",
+      "beforeSha": "eeededa3d462287ad59b109bcd882f413389a5fd39c1c9ed63e7b1fb4ce78b41",
+      "afterSha": "3f9136214b2e8ead57eed8e0fb1a88cb249750c159ac99678be393a2518f51a6"
+    },
+    {
+      "name": "定位停靠节点",
+      "kind": "source-declaration",
+      "beforeSha": "4d63c4945c50d39af6130a1d6169c90f11a9e508b2584372c0659e0e478ee12d",
+      "afterSha": "eae9883fd8e415ffb4b0838eda7916f6824ee2d27792aceebf3410f1118b3d72"
+    },
+    {
+      "name": "加成聚合",
+      "kind": "source-declaration",
+      "beforeSha": "4c61c1815f77b9f41dc2689ef8850511ce1af55c167a3427ccf4b38e63b1a856",
+      "afterSha": "936a22cbbfb171dfdd450612a46aa59e3dfc5bbb4d7b7b9c5bee9d10ed374a61"
+    },
+    {
+      "name": "应用加成",
+      "kind": "source-declaration",
+      "beforeSha": "2887b7da9c844f5ff7ae79b463bcda780aca60f858ead1e5f616b53c376085fd",
+      "afterSha": "3ca2178125f78d7c5bf18bff3ed828d3f64309c4e38638505962d6f2745f9293"
+    },
+    {
+      "name": "装备保暖",
+      "kind": "source-declaration",
+      "beforeSha": "e75713c87f2ebe5b06901f04ce3471f569d792196d40d958fa0ed015930b0da2",
+      "afterSha": "73332e1598bb711e0269d179d83a7a389940ceec96b8b3299fa74ad912e9049b"
+    },
+    {
+      "name": "算保暖值",
+      "kind": "source-declaration",
+      "beforeSha": "9dadcea0aa28949b487ef056d007da70e7cd1ec0d188634f8429bfa9be780541",
+      "afterSha": "7085915f9b1e4d7bbeb5f2307b9c7f6604983ff21339701557d8e51265fa749b"
+    },
+    {
+      "name": "方位水平向量",
+      "kind": "source-declaration",
+      "beforeSha": "da1ccf69720b0fe9eb4a18ae615007fe24eea168b88672ce95b6778578ceedcc",
+      "afterSha": "533f52b4dd95fba09effb88b702a225c02f8b2b9487ba3fce456a165c52baa77"
+    },
+    {
+      "name": "由方位距离取坐标",
+      "kind": "source-declaration",
+      "beforeSha": "930ea31c4cdc6ac4bdddf8a7acbd5adba23507a17a6cfb72adcd8cf296074174",
+      "afterSha": "3ec7513a17c9b59752a9a008b50c5d671ce121f1f3e8f73b2c63d9842958efcb"
+    },
+    {
+      "name": "取水平方位",
+      "kind": "source-declaration",
+      "beforeSha": "2223b28f1563df1d863c59bcd3acc86dc5eaeb6105bda82ba4cd6315cce7205f",
+      "afterSha": "def9636f04001f64e6508f13f1d99b052ffa441d83b48fbea232ef819fb39a04"
+    },
+    {
+      "name": "点到线段距离",
+      "kind": "source-declaration",
+      "beforeSha": "5d0f688c6a09fc6ad822ea2b950663579eebc31077213ef196631023b22df72e",
+      "afterSha": "cd32a4f3e088ca6c07290c22513fd81aa82f5c4421a6f970b4626a8fbda1faf1"
+    },
+    {
+      "name": "可定位",
+      "kind": "source-declaration",
+      "beforeSha": "d84f9bdbcc90942910569cdcc08aa57fe6722965b8d6936e7b140d581684ad81",
+      "afterSha": "e9a484e32082412945fb15d4d6226b2f97737187734ec4098245935472f2739c"
+    },
+    {
+      "name": "生物名册",
+      "kind": "source-declaration",
+      "beforeSha": "b95148eb0405d02d323fed27adebd3298be6d32d69bd28c8d3434240a0f6eb2f",
+      "afterSha": "27c7702ab871ed48c893fa58b888915e2e30583c4df9436c05c03f2fecf013e9"
+    },
+    {
+      "name": "波及档由说明",
+      "kind": "source-declaration",
+      "beforeSha": "c1ec784c09da13a6383023eac846498fca959b23de48a23ce8242466d3618cec",
+      "afterSha": "28feb0f479210fef81173dd9bce7fe4ee10b6215a19c84c2b2b7abdd5895754a"
+    },
+    {
+      "name": "算波及",
+      "kind": "source-declaration",
+      "beforeSha": "e1a3cdfb930dd0f08ec2ee6fd9956bd191a2a1c172a29e1f6e3f5343e2a885c5",
+      "afterSha": "99fdb2e719d9355708a6d5ea59f1c9a00ff736075ccb8ab7ae744f711025ae88"
+    },
+    {
+      "name": "同时刻",
+      "kind": "source-declaration",
+      "beforeSha": "8de33aef3e1b0044e0557f114072103cd24076e8a4297cdc77e960e9ed5d5b96",
+      "afterSha": "2b8865a0dec6b40437f186abb7ae6098f0348f3da799db7784c8e414b4154d99"
+    },
+    {
+      "name": "取阻拦判定",
+      "kind": "source-declaration",
+      "beforeSha": "5def2ba00dd2da7c131ddfbac3bb00a230cc05a27b43bf161db19dd143222acc",
+      "afterSha": "ec220a30c45798e84252775bca3cb6c21cd715fa6acd97c89503b47a0e339480"
+    },
+    {
+      "name": "波及排除命中",
+      "kind": "source-declaration",
+      "beforeSha": "2fd002fa4e4270e6d3e834236fa3aa3571381e4dcae43a59cfb62b1c7362b0ee",
+      "afterSha": "3e326a80f4127d43b2d7a1dfae15de4b8b1ba36cc2be348b2b654d9ee682de51"
+    },
+    {
+      "name": "规整游标",
+      "kind": "source-declaration",
+      "beforeSha": "1e8123ad8ef89418cb9ddab280d61eb3843c988f2a2427494e5a21b5e46787fa",
+      "afterSha": "f3b55c7d57e88b3440cdc36fbbf096ae36cf1a65d40bc1abea5b825f523e187c"
+    },
+    {
+      "name": "规范方向",
+      "kind": "source-declaration",
+      "beforeSha": "500f8fdf27b365cde4e219dce89fda9ee7dd4ec529c586a7d0df6c38a47e38e0",
+      "afterSha": "e286b320bde7541977c8f49ed2e98686e75f1807b437e566e7b331a95d3950e4"
+    },
+    {
+      "name": "算温差",
+      "kind": "source-declaration",
+      "beforeSha": "40d6e4f8bc2f6e175551732f040a80b5d048fdfb73f6fb19cdaf8bda290930e7",
+      "afterSha": "818287cf716a7623d7076dbd7cc4ab38a989557b0bc2d019468e9c522f468d81"
+    },
+    {
+      "name": "算剧情阶段",
+      "kind": "source-declaration",
+      "beforeSha": "37084d4321040d48fe8a940cb05ee826c4fd1f4b7f190dd9ede0ce02c7f5cbc3",
+      "afterSha": "d485558f60b08361cbb55abfdc60fc8d0ce0eda93f55623534b86f2c4b110f86"
+    },
+    {
+      "name": "算健康区间",
+      "kind": "source-declaration",
+      "beforeSha": "902f9cb3d927c94a11bb9b2ab724ab43c47de2d0f4d5f79032ac6680b6beac44",
+      "afterSha": "e9378624b17d3c5ea4b00ed096ed3e628c42a15fbb53d4ce65f1035d94cd572b"
+    },
+    {
+      "name": "算精神区间",
+      "kind": "source-declaration",
+      "beforeSha": "a698dbd3b94523957580be0e17b1aee23924f33412318ff61e8fc9f28234a65a",
+      "afterSha": "2cd0c01b054f5c980c1ccfea2ff561666bee5220c9e314846594fa5fa24a4939"
+    },
+    {
+      "name": "算生理周期阶段",
+      "kind": "source-declaration",
+      "beforeSha": "e6fad7609a812ba946d74b9dd1e37b3222343e7c7513b20ecc24c7c8f1f35cb9",
+      "afterSha": "58ba922017ba7afb6dfa4249202bc12c5ec9548bd6b4d7436ca8cbae43c5cd00"
+    },
+    {
+      "name": "算营养状态",
+      "kind": "source-declaration",
+      "beforeSha": "cddf28dbf1f9f8ab9819081e543574d4371984e53bab51db0e9429e82d42ef55",
+      "afterSha": "bb5647d9c476f56a9546a00a146489c3e75d9de6d8d6fc6d693001c21f92a7a7"
+    },
+    {
+      "name": "环境异常告警",
+      "kind": "source-declaration",
+      "beforeSha": "a05c192aa82b05c424983ec099922f46d60e16c0f213caedd54032d75a16ae51",
+      "afterSha": "01c3b0b5e5fad571d5301e7f14f4339e4ecb3d874392c3cc5e7c368a92bf31e1"
+    },
+    {
+      "name": "算暴露等级",
+      "kind": "source-declaration",
+      "beforeSha": "1754bd184692fa2cc6af127b78e607530ac63b7010a5afb6d06e37461b2382ca",
+      "afterSha": "c8b222a4a7dce1c60642a2ec7d2d2a77e7ff1ce48c7137509a3e5e4c70975b33"
+    },
+    {
+      "name": "提升暴露等级",
+      "kind": "source-declaration",
+      "beforeSha": "ed19ac250deeae7189fbc76e752dd831053672c84763afb5169e85fa537783a8",
+      "afterSha": "27a74b3079201fdc85851c74beeef64f3927a473dc5ee275af60628ada929ab2"
+    },
+    {
+      "name": "算暴露等级最终",
+      "kind": "source-declaration",
+      "beforeSha": "1296b8349834396b4c2a0404af51078a69fbbdc4c4ce630899d3a20568c3bce7",
+      "afterSha": "fdc81b89906dc07b95e641ff72ddcbb34e273549777ae1be1a6671d3485c702a"
+    },
+    {
+      "name": "算负重",
+      "kind": "source-declaration",
+      "beforeSha": "1bb2088c7bca0d0c1bfeb95c4b2ca5d7207bf091248dad0c99997f52288ffa5e",
+      "afterSha": "88cf44aab80dcec2544e84e28b6ae508d4c9630df6711e3a85dd82ed0fb0b519"
+    },
+    {
+      "name": "恶化触发",
+      "kind": "source-declaration",
+      "beforeSha": "6bf8861acac40d8d84f270a0701a33bca27d4e353f21beddd23c5161bec8ab11",
+      "afterSha": "f1c63bce0d0ec6625ef8f691007ca922b92ab6b33e4c5195cfd6c81569c8a7e5"
+    },
+    {
+      "name": "感染初始化",
+      "kind": "source-declaration",
+      "beforeSha": "f4bb70663dc4655c9eda574ab66c2ba1baeda90a6b48f8ac4eebb4ab0e1407e5",
+      "afterSha": "22a5f0b2c109dd6de0331c7ee61be767889efdc6e04345d6e70c73a633d1a4da"
+    },
+    {
+      "name": "感染初始化全",
+      "kind": "source-declaration",
+      "beforeSha": "86b3d92e609a56643458d60bd8a0c3e8a0e1e8123f9618f2fa6456d456fe6eba",
+      "afterSha": "fe7d2c713186cfc27a9a46c29464a15d3d82f74a07e61528c964c096a6db2fab"
+    },
+    {
+      "name": "疾病治愈分钟",
+      "kind": "source-declaration",
+      "beforeSha": "1e0a438718d216333d79a296dc942ef072ae8df8145ce18a37f7875c0e68ce13",
+      "afterSha": "581cc0e4e8a9236d9372d20d946694124279fa1cfbc43a09cd8fa5d177cf3066"
+    },
+    {
+      "name": "同部位同名疾病存在",
+      "kind": "source-declaration",
+      "beforeSha": "526a99750c1c09b8caca7f007490b1929cf3091a5ce638cf069719891547b806",
+      "afterSha": "9b7aa03769eb374e54f05418df52de4503310c1cc352afbeda3b0d315e4bfa03"
+    },
+    {
+      "name": "生成疾病ID",
+      "kind": "source-declaration",
+      "beforeSha": "6761dd2438738f0116a27372c57a4d62c78753dfc18a2daae413b4ab42723bbe",
+      "afterSha": "363598779cb52c1a204280353905f8fdc1fc1c6dddcae4aca02667b2b4d2ffd8"
+    },
+    {
+      "name": "自然疾病候选",
+      "kind": "source-declaration",
+      "beforeSha": "39b0260587b48bf709fb3f3f3d79abecfa2928ba7e429d5149e2a25cd9b2e686",
+      "afterSha": "b37528a44739584b9699af129342fdbaf8668f10cda76514c400b23104e11dfc"
+    },
+    {
+      "name": "累计自然发病",
+      "kind": "source-declaration",
+      "beforeSha": "4c1061384657338ea1c1d2def2da3ef0b513fced31958383694a9cf947e20e9c",
+      "afterSha": "a7204c5ffa4f00bc362eff896c64f986d8b3f6d18cf0be97ccec512c364266aa"
+    },
+    {
+      "name": "疾病初始化",
+      "kind": "source-declaration",
+      "beforeSha": "f320651193e90672efa457a80f38f02c027e3827fffa008cea9e39d62fdf7cbc",
+      "afterSha": "0d23a427ba8cbb11f73bbb53c015b13defe2a63cbd8e3ea9bd6932f33b8a9d8f"
+    },
+    {
+      "name": "移除状态条目",
+      "kind": "source-declaration",
+      "beforeSha": "b7a145c858b34486a265a9d70ec20ecf2d5725cbd860e474c5c859686f0d473b",
+      "afterSha": "07ce7be3abe718a41402637b53804b242ab4e2d3fb57ee6ad4ded004c4eee9d0"
+    },
+    {
+      "name": "疾病每次健康损失",
+      "kind": "source-declaration",
+      "beforeSha": "ffe6d2021c31c5c5a3678d669801c2ac0058660553a79142c6f1b73f864ea8cf",
+      "afterSha": "a1b997cbd03e674e77f8c4a4e671c9b700fb0f1414a1510fac810e8a7e7f2fd2"
+    },
+    {
+      "name": "结算疾病条目",
+      "kind": "source-declaration",
+      "beforeSha": "22b0565af8f14851ad01702494f955aa555b831a08d48fe4d409d8b958c2c609",
+      "afterSha": "99a66995391100446c52991b701738e4575d133978ec5c787cc266d7c8ae7e99"
+    },
+    {
+      "name": "结算单个感染",
+      "kind": "source-declaration",
+      "beforeSha": "02f0a7ed8f778621de834c9e7a3f90a4edf72473c70f9bb44da9f0ba00660dd3",
+      "afterSha": "bf9fb342dcf60446b93e5ce89ef3f91d0ccb5a6cd4c42b7a3c0e9096542fcc60"
+    },
+    {
+      "name": "结算感染",
+      "kind": "source-declaration",
+      "beforeSha": "55a28ab1e7ade4028b3abf97f05be0b53f7064d873156c1ead53eb20b3ae1e78",
+      "afterSha": "acc565af1c693935a69e85ef994666a630fdbeb98dbec10c176b3b4f382098d7"
+    },
+    {
+      "name": "效果加成聚合",
+      "kind": "source-declaration",
+      "beforeSha": "b7e7b7baaff2f63d87d0bcfa01f247c99706537551dd8d7f60b7dd2d6aeb0e73",
+      "afterSha": "95e25378412fef5bd565437bd1f539317b3b79fe7e6ca03bf3a437bcff8a898c"
+    },
+    {
+      "name": "段内效果百分比",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "d3071aa55813634a2b8acc21d1a74ad4b36066c13165c15783393466f9fc1413"
+    },
+    {
+      "name": "结算效果状态",
+      "kind": "source-declaration",
+      "beforeSha": "9ccd56033f1ce8600346d5f7ff1307e813bc4cd7babf63faa14f773aa4d86840",
+      "afterSha": "f413e27c5d6efa3387e455afc1d0164b5c5ccfdcd754c397ba0dede71ef39942"
+    },
+    {
+      "name": "照明设备开启",
+      "kind": "source-declaration",
+      "beforeSha": "20a89d7410ab1c65f79328ae6dec2fdd8451a044b6de071bcb832142f64b59e5",
+      "afterSha": "39c44118d214311ae303da9d355d6b0a86fe7801b85e22037563946352768111"
+    },
+    {
+      "name": "算遮蔽状态",
+      "kind": "source-declaration",
+      "beforeSha": "a7ec28b76ef4edffc5b3ffbaf770ace13abf236375711ae53b566aa3484fb388",
+      "afterSha": "3d737c8876311ff30c2270d635d3bc7a5706b56ce0bf71ff533553e2f577ed45"
+    },
+    {
+      "name": "背包栏",
+      "kind": "source-declaration",
+      "beforeSha": "b57a6a7be18bb9748b36863bafdb23e5d1073d92a4d53595ee812806e30b2943",
+      "afterSha": "302d76dfd41bf1dbe7e6c6a99a4f41fce241aac7100c373812dbbfbe994d1376"
+    },
+    {
+      "name": "背包持有数量",
+      "kind": "source-declaration",
+      "beforeSha": "9c2d4d0174f4cdb716caa416c9925f679d5e81f46c561bac2ab12adbd14acd45",
+      "afterSha": "5e3ea1568db04904e9fc5c85d2d7d2bc3e3146a4094a37ba342e8a028d25d3a3"
+    },
+    {
+      "name": "背包扣减",
+      "kind": "source-declaration",
+      "beforeSha": "4660f674916f2cba443cb0ebad534913042c0a3ba7e095a37bb86dae0bb4f9e3",
+      "afterSha": "33f3257253bff24defad9eb92c1974a781b660142db8d730d882e092a2e9eb80"
+    },
+    {
+      "name": "槽位同名列表",
+      "kind": "source-declaration",
+      "beforeSha": "fd02d672b3f673c608d2a91fbceb6e3c4772d01de0777b3bc18f83c859635421",
+      "afterSha": "d2b08e1e4b23026b7b94c27c059e29c5767ebc3eb34258697aa7f8fb604204b6"
+    },
+    {
+      "name": "槽位同名详情",
+      "kind": "source-declaration",
+      "beforeSha": "f5f20f2e927c99f477456f6ce15775cbcf34b06d7e535b9cd2c7796f23b921ab",
+      "afterSha": "a11947aa75976cb21e1d7326c62614807fa56c9e37c7d6dbf44ac0e6d08668dd"
+    },
+    {
+      "name": "槽位持有数量",
+      "kind": "source-declaration",
+      "beforeSha": "deda8f0341f267acbc841ff35f15d4f9b10334e9487f9834d7f291f323997671",
+      "afterSha": "b8f22cf6823f41a11492acb54e85c5496bd0970f9e220694a8b187cd00cc1113"
+    },
+    {
+      "name": "随机身份令牌",
+      "kind": "source-declaration",
+      "beforeSha": "06fc56752ccc164e153aeec9faf69e3ff7b41a4a88e0f6db21c385260faca48b",
+      "afterSha": "46abfb94276c925ba1d4d0fc75a8d1c5b3682d9e6a33a9823a50456398ca0f15"
+    },
+    {
+      "name": "宿主点选候选",
+      "kind": "source-declaration",
+      "beforeSha": "b7e33adced4df0c3b2f23849e18b69a62c649b644db2d5d6980f111074556a31",
+      "afterSha": "ad4caf600467aeab0c929b4cfaba99bf41de9a00d8e0a61e9036736fbbeff416"
+    },
+    {
+      "name": "已占身份集",
+      "kind": "source-declaration",
+      "beforeSha": "023164b539272333998637c726851a95085b3024bb0261b2fbbcd2cdd48da247",
+      "afterSha": "80cbb9da2ea40cd7a4e8214406781712203cf80e658fc516a0726592d1a16c39"
+    },
+    {
+      "name": "铸身份令牌",
+      "kind": "source-declaration",
+      "beforeSha": "19095f4d36fa3f9792c2505f79ab28761418ce8b47a471245dfffa5e127d8baf",
+      "afterSha": "be345805aaab8d0e25d0338b5c7396997c27e77d3a55c8cad4871a65a24f0a14"
+    },
+    {
+      "name": "引用类型判定",
+      "kind": "source-declaration",
+      "beforeSha": "549dd233ebb37fcccab56cd88bfc23b9e5b0c0b87e774fce87f03ac887225b58",
+      "afterSha": "7246690bb0a5ddd99c83ca8feac40630e0d3058724f611d5cf4a0843b63ea213"
+    },
+    {
+      "name": "引用失败文",
+      "kind": "source-declaration",
+      "beforeSha": "fb079e2ecbf3d7357775b43c16628a9daa8abb723ab83c6437b5542c23773354",
+      "afterSha": "16e9f12279707715890d97d7b2bc4390f248e7a95c0e97fae20d39709de469d0"
+    },
+    {
+      "name": "按身份在候选",
+      "kind": "source-declaration",
+      "beforeSha": "b7b801cf0a2f25dc7a8856fac2202ddd77723b65e1b3410dbcb9446e6bf225bf",
+      "afterSha": "05bcf87d3ed93cd60295ab7692d0fe6b3e4ee7c55840cd33a6f34f451d2038b0"
+    },
+    {
+      "name": "解析点选行",
+      "kind": "source-declaration",
+      "beforeSha": "e1e041c815707643bdcabd2e4d6ed5f13701bcff31958a0d80aee1830ad2ec6f",
+      "afterSha": "a8792e2c6b0d5ff569163c7cc3ad958c3afb52958c9e847233ff226788de2467"
+    },
+    {
+      "name": "引用附注",
+      "kind": "source-declaration",
+      "beforeSha": "d4918890505f574befefe9c43595c00e3be25e8096ed2df0f1f755505523542e",
+      "afterSha": "5ebfb6b1f140617ddb77e11e452f5f311cb5640c4dc3174c0abe1915bbd20fc6"
+    },
+    {
+      "name": "背包精确取",
+      "kind": "source-declaration",
+      "beforeSha": "237050ec86ee98393ec1063a5e58b68dbef86f2682efb455102dd7b3c8267f09",
+      "afterSha": "2507f6de8fad54df4ee44ae064d45f7e12dfb961fd60b267944d007ed4895ec1"
+    },
+    {
+      "name": "背包FIFO触及半成品",
+      "kind": "source-declaration",
+      "beforeSha": "90f8e40e22c0748bc5b4c90561fffe82f6eaf9020c8f865e209d54bda35a82ed",
+      "afterSha": "b802a5c3bc53323f5b2c1f3e402d1ee4e90540c1ba6bef5c302ad07fc5788741"
+    },
+    {
+      "name": "背包按名预演",
+      "kind": "source-declaration",
+      "beforeSha": "cd0049613171255446fa2fe0f493192e17b235d1b477c424c4bbbe639f15436f",
+      "afterSha": "a9e14ea8fb6eb839fd262826b0103f9e1c44b8171e03c33cbc2a38112897179d"
+    },
+    {
+      "name": "找物品",
+      "kind": "source-declaration",
+      "beforeSha": "2357ebb081ce514d3476aaf85f3353e9811102e2ba716926b0bdfccc737fcd86",
+      "afterSha": "d7dc48b0f530bd54d2ecf769a14a881b75a4d5e6b9a5ae55cfda532fe51c8f01"
+    },
+    {
+      "name": "找物品可选中",
+      "kind": "source-declaration",
+      "beforeSha": "d2b7bede3864cee101697b384b38a3a4970418c6e56dc0fd5ed4ef142d80a7e3",
+      "afterSha": "c5c257c02448b64e376052d3b68916a7bb5b4896e9afd41d12eca621e8b3223c"
+    },
+    {
+      "name": "移除物品",
+      "kind": "source-declaration",
+      "beforeSha": "1d64bc21092dc4ec1bb74bdcba6d09427bf904f899a98f7527298092f5fb0ddb",
+      "afterSha": "0d5b98079e957909644fabae98553d4d420ca09485851399c8f6e9616e3accbd"
+    },
+    {
+      "name": "摊平价值",
+      "kind": "source-declaration",
+      "beforeSha": "8d4f32600b762c4e8de3be274abbb9325a1884341a468adba1a054a0cf1df8ef",
+      "afterSha": "f5d9c0f6207c895b96857b523e7c9a384c9a403c21e88d951271462ef1a57ec7"
+    },
+    {
+      "name": "深相等",
+      "kind": "source-declaration",
+      "beforeSha": "e4dcf75fce2e9a6b869beb1597eb8a428c85ef6666d5b3bc474f52fc7b02f34d",
+      "afterSha": "a3b1a532f1cfda80d8099754047792aa76552857571bbbdae68ae9c1a17c4da1"
+    },
+    {
+      "name": "可堆叠合并",
+      "kind": "source-declaration",
+      "beforeSha": "ea0ca03d4c28f2a3c00df08f5f864a5f3074eb2781fd9cd188de32db163e7550",
+      "afterSha": "ed4df1d9d1f52ea06f804c57269b5440e472401617fa6230e89c5858e71ccb92"
+    },
+    {
+      "name": "栏插入",
+      "kind": "source-declaration",
+      "beforeSha": "876829afc18391bea7689a9a50aa187d7c2fbec6247bd210a3b194ee097d89d4",
+      "afterSha": "a41a5973199ff25f64ee389a541d39dd969de02f0e036718010413963996cc51"
+    },
+    {
+      "name": "背包插入",
+      "kind": "source-declaration",
+      "beforeSha": "9ac1927e16fcd6e30bf21f001d0ee948ca769c2b86d573cf6e715ad02899736b",
+      "afterSha": "344404219403ba0189ea0891707641ab59ec45a031e129d03904879b2c80bb64"
+    },
+    {
+      "name": "背包移除",
+      "kind": "source-declaration",
+      "beforeSha": "7cb95537b0e4f8ab95bcbc65774ec9daec5224912f5c972dec54002c13c70c53",
+      "afterSha": "597cde22ee86b2bb06f6aa160d00b5e387f7c42d345544f61017831955f0bf0b"
+    },
+    {
+      "name": "栏移除",
+      "kind": "source-declaration",
+      "beforeSha": "3857b80df6bd61abdf5d007d581ae79980dc7f9cddccd0956503a1aaebe52714",
+      "afterSha": "985f31336558125ae20d7e8ed30c3dc399dfccfd69349c07007f5467ea6d5b21"
+    },
+    {
+      "name": "结果码",
+      "kind": "source-declaration",
+      "beforeSha": "709939294c699ad8fa952297b3ba1ae142a346a0a8bf17ce65ecb9f2cbdf0614",
+      "afterSha": "99fff09fdc7cdb65dfeab8d84989586285a6c9951c30321794ec1081fb9e04f7"
+    },
+    {
+      "name": "记日志",
+      "kind": "source-declaration",
+      "beforeSha": "8dd6e15b6ccb04e4a81166fe1d2d0446a2e2b4579bf2c0180713bf9b9b2722fc",
+      "afterSha": "e74546cb6d059fb036be167c7a0217d688c78ab5259b8caa874b666d432f8e8e"
+    },
+    {
+      "name": "消费叙事回执",
+      "kind": "source-declaration",
+      "beforeSha": "6353e98601c877e0610df748e64eea0bf0fa2e311b93ff9bb972b097ab9a7635",
+      "afterSha": "2063be1de1096232a1d742154b48ad5f9169bb0cda5574100ec2655729f742a1"
+    },
+    {
+      "name": "规划失效归属",
+      "kind": "source-declaration",
+      "beforeSha": "9fa0154ae9e5b7cc0b2425acae38ffd44c7ad7788ab47115028c75180b60a15a",
+      "afterSha": "77d1749de3d2181aa0d9cabc19b21633d2bd5d5edc5e2e52a176a80fa127ff5d"
+    },
+    {
+      "name": "同聊天失效",
+      "kind": "source-declaration",
+      "beforeSha": "9edae994ff318a4f3eb6f28d68baeb21dd65756eaef72aca41e86fa8d4df7d75",
+      "afterSha": "03cd1ee20ab10b6e3cb857fbfd09a998549264f4040156f3c5207b2ac900ab3d"
+    },
+    {
+      "name": "记结果",
+      "kind": "source-declaration",
+      "beforeSha": "128ce40ae883914dd6de1dd14731a9726c50019b41e465fa554a9a7fe38e72c1",
+      "afterSha": "c4546afdf6ce65bc3576c0b24277e79e31eab44db46b7d72641d2fd0aa02d366"
+    },
+    {
+      "name": "记无日志结果",
+      "kind": "source-declaration",
+      "beforeSha": "8bb235caf29bc0f27a290cf17cc1135aa4644fe04a30b2ad320061c97ba37b63",
+      "afterSha": "469621cd468aa315fc717285caeeec57e6d429249e5332ed8801e53c93f23771"
+    },
+    {
+      "name": "写长休结果",
+      "kind": "source-declaration",
+      "beforeSha": "1b78d3358677842bc09a0f03745651171b5058a7196c37c034c80c8310212089",
+      "afterSha": "3f33ca88e46159366f10e51a19ef496eb3fb4393d63b97413a8447e72068d453"
+    },
+    {
+      "name": "结果行文",
+      "kind": "source-declaration",
+      "beforeSha": "fe1b62ccae40487a754bf47ea326993945b6c39fb0dd69927afb1f3c4b25f1eb",
+      "afterSha": "dbb0ac4f4587038ca8281fef95c2c794d950357f779f171ef464b84651128a43"
+    },
+    {
+      "name": "同笔日志已播报",
+      "kind": "source-declaration",
+      "beforeSha": "b21f23f92037f1d099fd1607417421648d2f68a555c14a3f73814161ea7352fa",
+      "afterSha": "0c472fb93f7a672d93830ff81f364869eea5c6915bd9e3c55a8e932f788d5ed4"
+    },
+    {
+      "name": "修剪已消费日志",
+      "kind": "source-declaration",
+      "beforeSha": "d054597bbcc712912eae4cf5fc9258d09339f934df6ef9302fec9acab308cb71",
+      "afterSha": "7de927581c8d3964cd57059b10144b2684700dd5accaf5d928b7281ceb4289a7"
+    },
+    {
+      "name": "记史",
+      "kind": "source-declaration",
+      "beforeSha": "741d0a3e1e2843dff8025d5517c5f036ae1d0502cee15f24847b07818d30ccea",
+      "afterSha": "6a5a983c3b5cf3d5da7f01a91157dd881285a01adbfe4add84e2e2a90beb7f62"
+    },
+    {
+      "name": "记敌史",
+      "kind": "source-declaration",
+      "beforeSha": "f65cbfacc961bb1ed4dcff49e6592ce8c13ea5a7dc9e0286b404b199bf85d8b0",
+      "afterSha": "ffcb18e69c13c8365ac8e83d17572f3a97913309457fc4839fcf2c16ead7ea3e"
+    },
+    {
+      "name": "归一充电位置",
+      "kind": "source-declaration",
+      "beforeSha": "fe231af0ad28bd8acb868815baaeb312ad13dcb53d9a8cd9ea6bc2b71a60f31c",
+      "afterSha": "a08df6f85724ba1476fd1e265b2e20f841d4b2bc51a40de3d8720d30fd393e39"
+    },
+    {
+      "name": "充电宝指纹",
+      "kind": "source-declaration",
+      "beforeSha": "8b54d3f51532edd4c7e17166f123cf530b5e8aec5ac92095798ff700e5b7a83e",
+      "afterSha": "20c78877662afbede37a3be61c261a3f532ed66707f809048f0945b713ba8cab"
+    },
+    {
+      "name": "宝所在位置",
+      "kind": "source-declaration",
+      "beforeSha": "ff9de260bae38db776338dd909fc3490232bdb62f026fff822637fed9e817ea4",
+      "afterSha": "44d65b60ecf6f56eb6b717bbba295e0a19f193e3087b75fa4c7788b6a4ce143f"
+    },
+    {
+      "name": "读充电宝基准",
+      "kind": "source-declaration",
+      "beforeSha": "d4e10624c5b61bf5e9bd290a844c798485401a17bc0f5e2b5bd92b2a5c3fc825",
+      "afterSha": "7a22c6a4475c475cb20902b704fa3a532f573247912607632048e54b981fb088"
+    },
+    {
+      "name": "写充电宝基准",
+      "kind": "source-declaration",
+      "beforeSha": "1b1bb302934ece5f9f29923db7547c0eadaccedc981501a1d557a4ae0a95ab2b",
+      "afterSha": "8d09ced7e69c8fcd1b5804fdd564ae092e39b4a18e042f70f94067529a4e6ff1"
+    },
+    {
+      "name": "按基准找回宝",
+      "kind": "source-declaration",
+      "beforeSha": "9dcb8eaa8869a4a474b66cf2b88e32b9252f19617759f7cd07403b9922a3b191",
+      "afterSha": "3bf966aa974b1806fafcd2908fec3e917f4fa40f4460f5a92aeb3fe31a04783b"
+    },
+    {
+      "name": "处理丢弃请求",
+      "kind": "source-declaration",
+      "beforeSha": "f2abacd3a125471371dc1944734a0c4b28a63fcce5c93a8787101a44b2839647",
+      "afterSha": "4c25d27fa9f8f96bc08c698aa5221b393d65cbf1fc212a549607251d91989235"
+    },
+    {
+      "name": "处理拆分请求",
+      "kind": "source-declaration",
+      "beforeSha": "78e44b6f6189c2b974a4fd967d845636f3f17660d2e6698ee552c8ff5065910a",
+      "afterSha": "30694c125f055eac72132aedc27ff85f4ea557c2e089a8f99c489ad50f231673"
+    },
+    {
+      "name": "记逐项",
+      "kind": "source-declaration",
+      "beforeSha": "6980630d2c9ccacfb923007dffb3880cf8dfe21949fec0dfcb011b57f59f4e4e",
+      "afterSha": "d7f1ada7cd77e723c8cfef1ae132a9d9c28a9ecb69674bb10322817aeb5159e7"
+    },
+    {
+      "name": "终局结果",
+      "kind": "source-declaration",
+      "beforeSha": "2e4bdeb66ff3cfc274271f645ca7f7503295898cfdc1899420dd20288a0528c7",
+      "afterSha": "c1903fecdcf7aba7dabe9cb815cd3df3ea85e6900458a71f46ab529afb77c7ed"
+    },
+    {
+      "name": "记未执行",
+      "kind": "source-declaration",
+      "beforeSha": "31a485b711dcfea9f37a7d69d7bd365106549aa595728077e36730f3bf2d8634",
+      "afterSha": "72d827c014244ab97c153eb384758c512d689de48590ae4fa4ac885dad6a7d20"
+    },
+    {
+      "name": "逐项收尾对账",
+      "kind": "source-declaration",
+      "beforeSha": "53815d0e2e3c2711c56375599a0e23ff3b3f1d3422108d538d55e4f7cfcd95a9",
+      "afterSha": "391f24324303a48aaa147cf1e0dd4d477607ce712b1477c8caa4db101de90347"
+    },
+    {
+      "name": "精确转移超额",
+      "kind": "source-declaration",
+      "beforeSha": "3f26d910c05adcc7b4831841af4aec0d07322a3eeaa7d0fec39e176a78e3562f",
+      "afterSha": "ece7271532166838c36878954c9745f936810a72c6099524562182c8d8cc60b1"
+    },
+    {
+      "name": "处理储藏点请求",
+      "kind": "source-declaration",
+      "beforeSha": "b004f40949945ac31400fa87e02b62cc9d8402bfb467e73bd71959463f78a51f",
+      "afterSha": "e523d9a79c719ec7ec3ee991804afe12eafa17e431512f0d018fc2360f252e78"
+    },
+    {
+      "name": "处理赠予请求",
+      "kind": "source-declaration",
+      "beforeSha": "d504ec0138ed8b49a562bd494f613052df12b8e5f42166732ed783dede7307e8",
+      "afterSha": "3b50b50b41789da3f02f61b5b18992bf430b89b7b8b1273a2b99b41ad6ceff14"
+    },
+    {
+      "name": "处理设备请求",
+      "kind": "source-declaration",
+      "beforeSha": "de5965ecab589a6a76cc8647a238fef4afab04bb21bd182ad0a60aabd4b8a099",
+      "afterSha": "b234fba76e43c846eae75f9aee5bdebf34c28681114e6c5071550f0d88947dff"
+    },
+    {
+      "name": "合并使用待办",
+      "kind": "source-declaration",
+      "beforeSha": "24c069ea5f2aff6eeeb2995bfab1c402c2001bee6a87024a70219d446b65495f",
+      "afterSha": "42b1e6a14ae2c8857f2902584274a2070825c7a7e7f6301dfa6d23f38e5414bb"
+    },
+    {
+      "name": "消费使用待办",
+      "kind": "source-declaration",
+      "beforeSha": "8ca65d13f21b2ef956bf6b33a82d1dce56cead915da51aa0204515745da0381f",
+      "afterSha": "28d97172d5933b87f906a803cac448fc9c7fd154c796653e616f678a0fd5f65d"
+    },
+    {
+      "name": "解析使用归属",
+      "kind": "source-declaration",
+      "beforeSha": "c29b17e578eaaeb039126f667ae41898b75a832c7c7d85e83bc8a0e06d7fbf61",
+      "afterSha": "82328ab612a7b3c39b3b194bb5088d379ff7e0dc5d3f65ac23ea1958b7549473"
+    },
+    {
+      "name": "归属持有宿主",
+      "kind": "source-declaration",
+      "beforeSha": "c1a0d47ae699d138d839ffff8ecd9665f61d973faa665fb5c4ab62022c670e98",
+      "afterSha": "c3784a27f8262e4198d3fd66a23e3180661ac05474de3f19199ffb3738cdb51d"
+    },
+    {
+      "name": "目标疾病集",
+      "kind": "source-declaration",
+      "beforeSha": "cd1c0f867d28828c2baef9878d2bf4b95bc33cd8ca726c0035a94f8735add0fe",
+      "afterSha": "f3c9f8b1dd350871b567fd98c7e6f21e155534fa348c70384d3b85981323b114"
+    },
+    {
+      "name": "目击可证",
+      "kind": "source-declaration",
+      "beforeSha": "55cc3f90d3906333697d1cdf824f938b6dc8c641d222508d6849f8e72ed1e383",
+      "afterSha": "7ea55050eff870d6bdf55cc18aa4d284927ce49e94f7980a75db13db2cfcc142"
+    },
+    {
+      "name": "使用结果文",
+      "kind": "source-declaration",
+      "beforeSha": "50f4994b6a1e476ede88b22363bffdf3eb9d79d6b7cc672b8e743374c2db443d",
+      "afterSha": "8400e98f218af6fa38d81dfb697b4a826d74d36d9d8abd4899ccad84fda309ad"
+    },
+    {
+      "name": "已知疾病身份",
+      "kind": "source-declaration",
+      "beforeSha": "2edec3f8315fd7a4185b4c728a3cc08ddd4a72fef977f9037563c87be9c474ec",
+      "afterSha": "f386440cf1dc442d737a2b554f379adb9f3eebb0c78b293909262e91ff2ae003"
+    },
+    {
+      "name": "绑定真实疾病",
+      "kind": "source-declaration",
+      "beforeSha": "ebd10cbbc34eba395d9ceff1c84d6e1f488fe581e58a1ae8691d2293bd65fa5c",
+      "afterSha": "df8821c3ec5090fb86aa3ac0a43feb57951972eebbfbb9a65284a3ee9015b8b9"
+    },
+    {
+      "name": "同步已知疾病",
+      "kind": "source-declaration",
+      "beforeSha": "54931bc67f674e8fb7029ebc5b3327fdc3bd47946580cf2bae7fbbaa187ee7a0",
+      "afterSha": "01e1b8ab7f064135ff2f5663d31438bfdeedbcca6668a2861977d76d29b59e94"
+    },
+    {
+      "name": "同步目击快照",
+      "kind": "source-declaration",
+      "beforeSha": "203b95540a7f6272ff7278137b281787a6b8a2384660727eece8314e6e12df68",
+      "afterSha": "69b9e431775b02fc92e7bf2b612ad4faabf7f581246193c4fc1b04a4d81ba280"
+    },
+    {
+      "name": "处理使用请求",
+      "kind": "source-declaration",
+      "beforeSha": "0cab519b86fdd1fe2ffd4d473b20eeaad112956c9d3c8ed2ea366fac586a45e9",
+      "afterSha": "e0e892b9a90c59144876bf345614134b4b2cd4dc0361186b0c0d41772b5b9356"
+    },
+    {
+      "name": "部位药物匹配",
+      "kind": "source-declaration",
+      "beforeSha": "0e53a876bf14150563fcdf7bdf6d91d95eca97e849771c372041e1f75befc769",
+      "afterSha": "c265819a18160192353c19585478a0b1aa5bfc03afbba8c23d55e39683ef63ec"
+    },
+    {
+      "name": "制作工具满足",
+      "kind": "source-declaration",
+      "beforeSha": "ea67c80c2e5aafb6df3d5601c19e371dd166ba6fbaa2cd1833fa6e10d3eba395",
+      "afterSha": "be6846846080eef3f076caa35d7c94317bb5df6172acface4a00a7423565f1b6"
+    },
+    {
+      "name": "推断制作工具",
+      "kind": "source-declaration",
+      "beforeSha": "028229cde053da71c2f2dc64db48928c0c976c897872d7c5d5569df469018f85",
+      "afterSha": "dd7411d64f91482113ad0b78b42d50d5e8b3aabefbbac766d44df4377bf140e4"
+    },
+    {
+      "name": "处理制作标记请求",
+      "kind": "source-declaration",
+      "beforeSha": "e9f73034f0f215ce77972b9c6aaa668da9a3fea2175bdac0502cfe6638ba61a0",
+      "afterSha": "9df4d9094555408cec88899dc8901d5ed1f2341975357e77f686f732441616c8"
+    },
+    {
+      "name": "充电恢复开机",
+      "kind": "source-declaration",
+      "beforeSha": "65f2fad88c243fbce67362f407bf6d877efa9f9ad2db1800aa3d1a0406b2707d",
+      "afterSha": "fb5e6e0e4e0f40b2f322e3a7771c60241eebf6eb316148fffaa173d37dfd3cc8"
+    },
+    {
+      "name": "处理装备请求",
+      "kind": "source-declaration",
+      "beforeSha": "1cc71ff93062a586df8b6380b50e9c426629696eba6aa10dc0e96d8887076a81",
+      "afterSha": "1e2559a055d43d60f798f84aba58b36e1b646cc54cb01ade5dd216ad27621e0e"
+    },
+    {
+      "name": "取申报数",
+      "kind": "source-declaration",
+      "beforeSha": "f86fc2d12f8a144ba39de442e91ef96329569d9434108cff551e6bf041d29f4a",
+      "afterSha": "ef762459bdcd83d90b481db01d34bdbb14b6eee38038a6c7e0d9dcdaa556e4ab"
+    },
+    {
+      "name": "是环境来源",
+      "kind": "source-declaration",
+      "beforeSha": "4d417d988ad1fe314141d83f7bd52ad575ae7a1612a28768481e08e86763e9ac",
+      "afterSha": "63f5c6db70bbb0249826dc87521e4590da6359ff35fc6219947fc574948f417f"
+    },
+    {
+      "name": "持有同名食物",
+      "kind": "source-declaration",
+      "beforeSha": "e0bab4facf1842d2ecbe9a8e5b2cf1715048f5bdcb96a20690a48515738cfa7f",
+      "afterSha": "fc9339f4120174232d12c49c5317257c7c69127e246406c7716abdf6dc93f49d"
+    },
+    {
+      "name": "安全加成聚合",
+      "kind": "source-declaration",
+      "beforeSha": "2b20bfb80c3a7544f77d709ee29a301cd169b819d13119fd4d04504d53aabcbc",
+      "afterSha": "1c5ece82c5852acd15a46258fae4344fbce6af9071fd46a4c7faed16cfe61d0e"
+    },
+    {
+      "name": "安全能量上限",
+      "kind": "source-declaration",
+      "beforeSha": "801fd0e9617bc8f84800b3010c9f02e650838d4cb5a0c8a3b6b02c8de522afce",
+      "afterSha": "eba67e1452643fd8a2f7681240452d60aea80d51f0a2c6d966b63a29be9b21d8"
+    },
+    {
+      "name": "同伴数值",
+      "kind": "source-declaration",
+      "beforeSha": "d613d9092f14943689961c4eebed66b2599869437738327a1b2a1fdcc85265c0",
+      "afterSha": "6810f0050d45731186ab2bb3771bcca548a3a11ee4e7721ba026ffcd06c8ccb3"
+    },
+    {
+      "name": "饮食转化",
+      "kind": "source-declaration",
+      "beforeSha": "c52b5f5c77d1f848ff2388c7746c50981c454356970fcd9d83c31118c2a0e70a",
+      "afterSha": "844a34d6ddada327da194b18c0d8130b5bf7d5d2bdb34413144580b46ea8ecf1"
+    },
+    {
+      "name": "处理饮食请求",
+      "kind": "source-declaration",
+      "beforeSha": "2ec766be0fce51b3832ef0a2fe6deb4b4a200f96e971422cd671038308ec89ee",
+      "afterSha": "4832f66f7664b458b095c5aeed915ce34fae0cf8d20c1d5011a058767071d9b0"
+    },
+    {
+      "name": "跑处理器",
+      "kind": "source-declaration",
+      "beforeSha": "212c78b9313da3b0defac6f6d70d8756d5a933edeed393e8bb0955b612447bfb",
+      "afterSha": "e82cd81baedd81f55fc76e90141a3aa0268fd70476d782ffacfd30615998f460"
+    },
+    {
+      "name": "操作序列结构问题",
+      "kind": "source-declaration",
+      "beforeSha": "924d44877a7daf94293b8e7907916a29503ae0c12e2649ad21d9c16638d5a285",
+      "afterSha": "b5d8bdfd9d11d4952f100f7d10ab2fe6c3c67d6eabeb346fd608e417ddc75573"
+    },
+    {
+      "name": "操作序列短指纹",
+      "kind": "source-declaration",
+      "beforeSha": "e2dd9a8ad6ed74e868bf22531f8a295c444017d91e1df4217b3f04133153caee",
+      "afterSha": "606d1e252a1a27d600cf21695adb67998a81ed6b15bb1a8ecc2509456b14469a"
+    },
+    {
+      "name": "操作序列基线楼",
+      "kind": "source-declaration",
+      "beforeSha": "d496f406034fb482e5f95f5d15f67761680900b300469fe58a7a526a1ea7351c",
+      "afterSha": "c6bb982ebb13ec113fdada8bf8a7fc61d7d332550c88514dd1e427858f7f5932"
+    },
+    {
+      "name": "操作序列批次令牌",
+      "kind": "source-declaration",
+      "beforeSha": "b7b9453a5c4f9ac3ee6a691cf7737b092993a34c890626ac8618b0d004383406",
+      "afterSha": "a86d9ba2a55ed82213b4339c83050b91c962dde2f72216b6e58dde197f43aa5a"
+    },
+    {
+      "name": "操作序列来源注",
+      "kind": "source-declaration",
+      "beforeSha": "d6f57774acc1603c530f42310af4995c9dbe9722635406ee15f395b1c5df7eed",
+      "afterSha": "8ff2d7e0290d4eda3977964606e96702810d9a3a3a677a2bbee9da4a59622272"
+    },
+    {
+      "name": "处理操作序列",
+      "kind": "source-declaration",
+      "beforeSha": "4c1913ae85c364b5cdbd546b10b3942acc992b29d66226bc5092740e3d1d6141",
+      "afterSha": "fd44a72bea98466ebcd78c95969ad867afeb2ac72e601237beba14b7997b041d"
+    },
+    {
+      "name": "冻结同轮选择",
+      "kind": "source-declaration",
+      "beforeSha": "b7d19dafba8f7754e24bb618fe15a5c678be90cf894300bcdf850964a9e0b5fa",
+      "afterSha": "6f3c95dea6c6bf3c4c2d0233ed5fbe9f7fd04e82a899eb56537a01848bbf0177"
+    },
+    {
+      "name": "解析序号选择",
+      "kind": "source-declaration",
+      "beforeSha": "3f98abc5222b40ab4a3adc2c43f6421f85bfd9334fc34435b5695694a4fdad58",
+      "afterSha": "6637345f3f7d88c074d64f9c04c0659660761f2697f0c48a7f7fc9c2fd8b1ab2"
+    },
+    {
+      "name": "解析取回序号选择",
+      "kind": "source-declaration",
+      "beforeSha": "152dd8ae823d5d496d15dded2eadd42d88e5fe32bf1cf52c0f2c1cf0928374fe",
+      "afterSha": "84e9723917742046832a31623155807ea1f2ae7ee7aaaada6d6eb989edbfc558"
+    },
+    {
+      "name": "冷原处理即时请求",
+      "kind": "source-declaration",
+      "beforeSha": "c7ac0a12a2bef14fe97070c1ee895dc483dfd478bd88ce32fcc420a86207e26f",
+      "afterSha": "c420a35beb565fb09a2b12b32fea154a7a53dd56b6e2fc07a4f0b3bab5c5676c"
+    },
+    {
+      "name": "普通时间结算",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "670cc6d9a92c00449daeb6889954e9f2e95b0e852f593666ab50c8d8cedea3d2"
+    },
+    {
+      "name": "冷原结算",
+      "kind": "source-declaration",
+      "beforeSha": "7a79447db9c38c82b47631638a4b5642aa962f716d5f1cc90d831590a67e6a3b",
+      "afterSha": "0a60c1f9fdd005bec3c16dd9a3cbaf9e5387ad78fe91d06800b9f15cee3c8810"
+    },
+    {
+      "name": "食物优先级",
+      "kind": "source-declaration",
+      "beforeSha": "52d2d9bfcc89833b3961a4067f301c53a32da8088e87f5fcb85cd77d365fba00",
+      "afterSha": "132f4b247c14d0dc07e20df0296ae2e12f70563f4a1eb4dc0528373bdb519f7e"
+    },
+    {
+      "name": "健康恢复上限",
+      "kind": "source-declaration",
+      "beforeSha": "82c86e4616348413095bc678ba0a9fe2cae49f7a761537cf964ae0349356c59a",
+      "afterSha": "4cc3e30d56d63989b75646558e46aa0a9b1d777bfc08cc0b5704f6518ad35e10"
+    },
+    {
+      "name": "应用物品效果",
+      "kind": "source-declaration",
+      "beforeSha": "c64c1291ef6d3d17faa1f5ae9d516aac55077d6a0eecf803166df9a6e2f52467",
+      "afterSha": "2a4da2ed47d0d1c7650b574f5690bfb80ff3b8730726656d4dfe298d6be23e7f"
+    },
+    {
+      "name": "处理洗澡请求",
+      "kind": "source-declaration",
+      "beforeSha": "41e8fe995e8a332bc8f1637d82ab743c9a4e19341a9a268e379252701096eef3",
+      "afterSha": "1dce49af670924e60ba2427fab6cc45713b40dc3d7fb31520241191cd4a6444b"
+    },
+    {
+      "name": "读驻留条件",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "595e3344067adf3f239ce2a7051035d37e797767508e0cf962944a2a2b815fae"
+    },
+    {
+      "name": "可安全驻留",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "3372d457c747c9c020ffdfd55515cd2b2ab548abe56ab18f33f15682922237d0"
+    },
+    {
+      "name": "跳跃资源消耗",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "6fb3e04f7ac73606bb108df2197341bbe1d4c03ae318b1dfb79459a2b8715be9"
+    },
+    {
+      "name": "计划跳跃食物",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "8e760f37d8e7d00fe1c0ccc027ac8f7b28d55260945cc9ae84930325bab0bb01"
+    },
+    {
+      "name": "提交跳跃食物",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "41cbe1f1ea0644d47aef7839b2834258ffa0798e8f9d9c1519292bef518df5d1"
+    },
+    {
+      "name": "自动进食一日",
+      "kind": "source-declaration",
+      "beforeSha": "b98c4384667f26d47d00c862935135ab9ed09e971338d57637e6b1fdaa53d7e3",
+      "afterSha": "adc174aaa07cac6a37ee0c6331b8939e2955fdd6be3eed2f1be041220be4ef99"
+    },
+    {
+      "name": "计划跳跃段",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "00f10009d2a6ccdc1addeeb40ed64f17c3dcd81b484216a796912c38d6b316d2"
+    },
+    {
+      "name": "可安全跳跃至计算",
+      "kind": "source-declaration",
+      "beforeSha": "a42809351470fe058474e4a34e91d706085e1f46bd02e8ce9760eb49d8cd47ee",
+      "afterSha": "0dc11d071f297d114b446c0b28051642cd71c5fcfd1c35c4b415a3d4e58010f5"
+    },
+    {
+      "name": "清跳跃终态",
+      "kind": "source-declaration",
+      "beforeSha": "bd2d53b1cd51df6b2a81f92c28e606a5a98f2425f23b5480f213d0adfd376e67",
+      "afterSha": "c440f119f8e2831501288959715509b44359644f731db72806c4fcc640157bfa"
+    },
+    {
+      "name": "重置跳跃",
+      "kind": "source-declaration",
+      "beforeSha": "1fbd32571a2a34ef5ecd034e26083dbf0d085dc2ddd78522f1caaff161da3cce",
+      "afterSha": "18fba409bfbff331646d42e4cb866a1220faa3a9f2aee0c3a24b4cc280bc5019"
+    },
+    {
+      "name": "写卡保存确认",
+      "kind": "source-declaration",
+      "beforeSha": "9fdbca29d7914bfb5c53be7aa0b46791c3244cc44b2af197e3a7a0fa679a5bf2",
+      "afterSha": "304aa5b052f4861a3f636253d3679b6e17beb0bae9f276d2127ad721b4b40cd4"
+    },
+    {
+      "name": "检查点根窗口",
+      "kind": "source-declaration",
+      "beforeSha": "4c4e5c75f097e4f49b38b623b0726828d3873fee5cebc013be6deea25ab215ad",
+      "afterSha": "4cb835743f195407f3db9de2e9a07c6b118e0b13744a39795222a8d564f2148b"
+    },
+    {
+      "name": "检查点兼容锁",
+      "kind": "source-declaration",
+      "beforeSha": "4c0b5af4d875684ed25da02b16737c4b2d59fe83f4719f5c4873e13074773fce",
+      "afterSha": "db28a41af550a7ca1cbc9ea9a3fb4d490954de1f9a3dd8cb9a489879057f0e49"
+    },
+    {
+      "name": "检查点在途",
+      "kind": "source-declaration",
+      "beforeSha": "f41638f0ab8e0a53222577a323cbf2a516382c6273fdaf453c1d3566706d85e3",
+      "afterSha": "85f45f7ddc994ba021efe658f24739f1cabf8e379f96fb90ef3628ddd40d34c3"
+    },
+    {
+      "name": "检查点同步叶",
+      "kind": "source-declaration",
+      "beforeSha": "82896c905ee7df73f7606dd22950b47a0ef9f77d87ba9e42f4aeef458f68424c",
+      "afterSha": "9d416e59cbfd58ccd2c3689b12684c86c0eed3a8d67ce5e43c46086f4b0c2b9c"
+    },
+    {
+      "name": "检查点捕获",
+      "kind": "source-declaration",
+      "beforeSha": "aa829fed9c0229eaa8b8b4456ecc2534e97c841ed76c652941c22101069d50f5",
+      "afterSha": "d454d289062ce41a699438f211bf3ed8d35f907221c57d437fd840b5cfce1656"
+    },
+    {
+      "name": "检查点事务",
+      "kind": "source-declaration",
+      "beforeSha": "fff7efca65bac191a356da897edb85cecf163ff7141c4857d495f1956d278f83",
+      "afterSha": "0297a5c3ce59ee066035f41336a8b9e865e3b0fda56c1b991726c03a921f43d8"
+    },
+    {
+      "name": "冷原跳跃结算",
+      "kind": "source-declaration",
+      "beforeSha": "61b8acf1300b82dd0f31430f83b51abfcff0a49db15a0a489116e0b8a254dca1",
+      "afterSha": "ec7f753d64cd22367f0093e261ed3268a763fab9772662d51e0e71fcb8444fed"
+    },
+    {
+      "name": "检查点写入失败",
+      "kind": "source-declaration",
+      "beforeSha": "d99a9376828d73d2d20072fd6bef870bb760c8330c9576e7ca8014295b5ff7ae",
+      "afterSha": "0e0358e333bca4411c4fcbe33dd09340d885f3fd5f7b8b456c8669a47e5271cf"
+    },
+    {
+      "name": "简述值",
+      "kind": "source-declaration",
+      "beforeSha": "e89ffae06646cf207b1a59393b7a54b985364aeac483d1b49a17cd09d0d9bc6c",
+      "afterSha": "e6eb6485a27ecafeb09561a5d1d28cf96205ae2c58bd719a1ee549a92919963c"
+    },
+    {
+      "name": "队列重整",
+      "kind": "source-declaration",
+      "beforeSha": "55f7f2c24468dd90dd8b3efa8dbd02ce6d0aa41e6f52ef8468ea03d510ba9545",
+      "afterSha": "0674338b1db0c54f2416dfa2c6de0e4e662c3e3fb7959d24279fac6145bcfcc4"
+    },
+    {
+      "name": "窗口状态检查",
+      "kind": "source-declaration",
+      "beforeSha": "419c3213336bff4c289cb3fb7ac1b8b54932dfe22e5232b7985098e39a6be9e7",
+      "afterSha": "0ee019375e08e2c164155b4effbd0d92970bca7926020b1f5cd7ec32e7b0b9c5"
+    },
+    {
+      "name": "角色是女",
+      "kind": "source-declaration",
+      "beforeSha": "0bd0794a27a7e2cc7ae8dfaadad7893b06418b6c566975c672bea15cd9745cc4",
+      "afterSha": "af0b77c98d3f3d73932be5eaf79438ded94ec9e54f40c00d9ac1b5fa00e7da6d"
+    },
+    {
+      "name": "推进生理周期",
+      "kind": "source-declaration",
+      "beforeSha": "5ff2df62424bb5c99685192324f711212d227e5b87f1b8e7a77dc2324f9b5b80",
+      "afterSha": "c4396ee73d19cb5dfb482f55ae03d17ed3037bbff4aaf18e5c56c5d0145e7fe6"
+    },
+    {
+      "name": "羁绊校验",
+      "kind": "source-declaration",
+      "beforeSha": "2e567b6eaa34ffe11d5b956556c01bd59be9d6c61cc5da2ab94b370f81b7c41c",
+      "afterSha": "1e03c41b7027a98319342215614a8ca7e0bc19e1bf6f3d834bcb8b385d9af3bf"
+    },
+    {
+      "name": "高负重",
+      "kind": "source-declaration",
+      "beforeSha": "aad30cfe98668503124bd7c1ee1ec1d549ca3452fae5c17ce3e3c2c76b271863",
+      "afterSha": "18276d2979ed57c76599eb243064c4f02d8eedd9539fce8ec69a46a3d21c3d51"
+    },
+    {
+      "name": "落规划链",
+      "kind": "source-declaration",
+      "beforeSha": "1394b861c6c5b3d10dc4de8a5ef94cbb077430ec7e9093be6f890899157e3c40",
+      "afterSha": "4787fd9dc0dc0ae7cea31b5ef88817a40508eaee380b8fced098cdce55942e67"
+    },
+    {
+      "name": "移动现上下文",
+      "kind": "source-declaration",
+      "beforeSha": "d6033c3db7831865ad5a3e4892b60b869a2171e6b8358aa0f961a166e1aef8b1",
+      "afterSha": "fe060dda43d7c42407f5a34234e938beb99453f24ab22c3658a576aeecd1d05d"
+    },
+    {
+      "name": "移动线号",
+      "kind": "source-declaration",
+      "beforeSha": "18b06507c78586eea24d0b3b121d31da8fb22fcdf38a6ff53b8ea33ddc2d310d",
+      "afterSha": "60ad103d9b985781e236f3b0d3c9ca07ca4512ae42d15d6277a2fbcce5f1f6d6"
+    },
+    {
+      "name": "移动代次",
+      "kind": "source-declaration",
+      "beforeSha": "bc2d5f207aba50df795ca11259eb132bba45a222311e29cae2e8c742af8781b0",
+      "afterSha": "9629bda95f63ff1f730ff74a3434ff9071039a1f76735700d71d7282a5b3864d"
+    },
+    {
+      "name": "移动几何",
+      "kind": "source-declaration",
+      "beforeSha": "7838e2d3d986e0171df11edb0df8e6a8809af17c45907840ba1b9430ce2c23e3",
+      "afterSha": "d01d2b4540ff96952326855fb7c694016ea89f71559195682ce456e72128c76d"
+    },
+    {
+      "name": "移动拒绝后保留权威",
+      "kind": "source-declaration",
+      "beforeSha": "7a4365baa41029c8f33f84e281de5e966afb1796b85c524d882d2c01d5474dc0",
+      "afterSha": "17ab530b263968e12249d033cd2bf3b5a6ea4417258271a9bd939c4f05f25386"
+    },
+    {
+      "name": "移动许可匹配",
+      "kind": "source-declaration",
+      "beforeSha": "b375743b3496de350a025a8608d00362d9107ae17704026c6162a42278528756",
+      "afterSha": "53a965654f94c7941ee39b09562549238a6bf581b10153b4fabc3621f8b7776d"
+    },
+    {
+      "name": "移动捕获",
+      "kind": "source-declaration",
+      "beforeSha": "d4d40cf3556421bb984f1a8f6313d3f24282d87e1e1b7b23e07e95dc8da4d5f7",
+      "afterSha": "0dab25a58872462559bf7bd6f4b17c9ed34e9f84189a2017ad4029341134b0a5"
+    },
+    {
+      "name": "移动仍在",
+      "kind": "source-declaration",
+      "beforeSha": "60df738cfa313df7e77f1cc05ee2c5f81ebd03c46c3a7f682bb426ce865a0298",
+      "afterSha": "43cea2bfb9ac6d72e870915654da59a8a53a56611d8477f221c7bb26ff915ccd"
+    },
+    {
+      "name": "移动串行",
+      "kind": "source-declaration",
+      "beforeSha": "3b329338d9384df615e4e90dd5676eae1a1e576deac41bce5b406b92aa78d290",
+      "afterSha": "8e56cf0a5dd0cfa48bbe4dfa0c49b42350872687a6884b47dd6680e88c34a20d"
+    },
+    {
+      "name": "移动状态事务",
+      "kind": "source-declaration",
+      "beforeSha": "4d94a0b6491af3d4c735ceab739dbe9e9a280f0f11b6ee1a3469387283859771",
+      "afterSha": "23039e718ce2fc2bb8b504cf5b2df22f3fa349ff03e0af69a5a856c23d4cc77e"
+    },
+    {
+      "name": "生成前移动票据",
+      "kind": "source-declaration",
+      "beforeSha": "ea3da25e32a3b1b190e14d450ff877b8afb1e137df8634c3670abd22eb36c340",
+      "afterSha": "633754d1aae93e424e09675d5d04675509ef83a7796055c61e882601a4ea0a78"
+    },
+    {
+      "name": "冷原路径移动结算",
+      "kind": "source-declaration",
+      "beforeSha": "9364864bea4b4306ac0104938164d1967dde6bbf7ffcb342b3cfd872c89b801f",
+      "afterSha": "77f0855793fc02054429ad53495d57ddbb3c183a58ec9ef57ec84b2f2091deb4"
+    },
+    {
+      "name": "引导已激活",
+      "kind": "source-declaration",
+      "beforeSha": "64995141102176bdd21a7c7cc174784af6146948740f9e08fe2ff47f0d467b6e",
+      "afterSha": "28b1cdf8782559f72031612ecd4294d5acfa86a1a2ddc6f69f660b1820d0d437"
+    },
+    {
+      "name": "月日序",
+      "kind": "source-declaration",
+      "beforeSha": "f98f698629cc5ca46e4e7ab295235f84d16ac34c0230f1bc21803c5293522872",
+      "afterSha": "daa3aa2b4d8c4efbd29648da1c6e8baa2e977a533cbcfa99aea3b956ec8fa4d9"
+    },
+    {
+      "name": "派生",
+      "kind": "source-declaration",
+      "beforeSha": "b13447b5034f92b824ccc8ef4bd99cb47c1a07f6efc94a0428889ed092bac417",
+      "afterSha": "fdbb666af9fd72ce2e7115d2b708fb8e06e32d2c0a94e027878f75c83f37d746"
+    },
+    {
+      "name": "写入前容器保证",
+      "kind": "source-declaration",
+      "beforeSha": "4a21e1bb381124cc59b4b4b77462f820f0e186a845d3ab5b38eb49f74788f17f",
+      "afterSha": "05baa7f093565c55f004036c5ceb49f0cdd0aab36e3921f878edc5dfa44eaab8"
+    },
+    {
+      "name": "同步状态",
+      "kind": "source-declaration",
+      "beforeSha": "6b8de422ac92bca7b5405912ecd4d28e23a67f9ca9379150629741fb9a2f0582",
+      "afterSha": "17a77dea0d5310d23ed69ed3abf78c1d627a2257125b6d689548b6e17cf2801e"
+    },
+    {
+      "name": "桥表",
+      "kind": "source-declaration",
+      "beforeSha": "328be3e5bac3422ec6c943725ce8252b48ee3c6978f8208507f5c2ebe3ef9e73",
+      "afterSha": "f3b116b5ea547306fc211a0f93f236fb7add214a7f9da153020a6d08d30fd658"
+    },
+    {
+      "name": "桥提供方在任",
+      "kind": "source-declaration",
+      "beforeSha": "8cfc8d394eaa6cbab4a5a1b6366dfb9342696cce9902b0285a4044760ee6ef2c",
+      "afterSha": "0f1263171f84b1538648e898c49ecb84ccde02f6d243dc001b055d2d68b5c47d"
+    },
+    {
+      "name": "桥记录",
+      "kind": "source-declaration",
+      "beforeSha": "988b8d109a4830fed8c270785f01068b01f1babd440df4fd9625622bff0594f6",
+      "afterSha": "eaba793b87ad1e7be5b785b0c707b3e7830ac17412f87e722c331902f319d06e"
+    },
+    {
+      "name": "桥按登记取",
+      "kind": "source-declaration",
+      "beforeSha": "28f30f892bf353e97607503fb0b033ef1f8e22541d2431c0f87fd5ad6b88962d",
+      "afterSha": "15108d86fcbc9843083f18beb8b9678869ea2f1e80011b54c4ed34a48a2b9478"
+    },
+    {
+      "name": "有真实宿主页",
+      "kind": "source-declaration",
+      "beforeSha": "258347f1b68f31a40350305c8da9f882c9d6414851bad4ff020be1abc3988031",
+      "afterSha": "050fba02d64fc36d5793f0f0765c437de80a6e4fd8c9a912e7e8c6095a71164b"
+    },
+    {
+      "name": "桥显式注入",
+      "kind": "source-declaration",
+      "beforeSha": "766a7209f2557663909836604ae1d5b5fa87bad20cab67a572299f8443974b8e",
+      "afterSha": "2bfe0e2ff326dc647fa5963fad2d141ca23bc16192223ec28e5133ab25bd303e"
+    },
+    {
+      "name": "冷原取共享接口",
+      "kind": "source-declaration",
+      "beforeSha": "da67598d0fd23e56394755e6a5d4635f441513bba4240a143670dd680d8d1efa",
+      "afterSha": "a2f79dcbb2ab1987007764da38093d4e34b6ca4529be4863d4ee219cd1cfa561"
+    },
+    {
+      "name": "桥接全局",
+      "kind": "source-declaration",
+      "beforeSha": "d32057da211530d58eebcec14ce8563cd4d7a667feec7657fef3b0a36f8e9974",
+      "afterSha": "80451cc4343d52c9de8619ccac461dce70ced577b72bc4ae57262ed4fa285834"
+    },
+    {
+      "name": "取Mvu对象",
+      "kind": "source-declaration",
+      "beforeSha": "539ffb3a50db019fa905121ff0a3344ee4396675f8bdbdb21a3b520db4004494",
+      "afterSha": "4e024eba84fa41dd017939b7705a93eb5abb2b5bb87ae7852a328a003f4ee47c"
+    },
+    {
+      "name": "桥接Mvu",
+      "kind": "source-declaration",
+      "beforeSha": "143b451a16f4fcc32cdeb65b8da4f13f6702c762f4e8a7a61cab6f19ef96ef8b",
+      "afterSha": "734e106493359388f5f46e5e151eb51b4f79ed6fb0b88ee4934a66eebbd48912"
+    },
+    {
+      "name": "复位桥登记",
+      "kind": "source-declaration",
+      "beforeSha": "79c2532a0e687fb01b4bc1680000081363cb8e760fecc10678da049fd02af077",
+      "afterSha": "8d9f8cb118f9dcc3eaab0b433ef28a5420f786031968b1d2182410e773d8b43d"
+    },
+    {
+      "name": "在任并复位",
+      "kind": "source-declaration",
+      "beforeSha": "7af0fcd4ee72c88919c45195dc786cea05edfe3057c2699cd497a813717d7ecc",
+      "afterSha": "a5cbf532d170ab8ee3f69cfee0a6258376ca3d1cfb10ce67439ad6ab5bff0b86"
+    },
+    {
+      "name": "桥注册",
+      "kind": "source-declaration",
+      "beforeSha": "f318e0f2b6456012afa657facce038cb95935a5b958a40f483dc1625337149e2",
+      "afterSha": "795e069d108673f317bf961025398826b4876c90045aa860b4938d5494dd636a"
+    },
+    {
+      "name": "当前聊天ID",
+      "kind": "source-declaration",
+      "beforeSha": "d911a253d29a3ef022d3e12a5672e22fbf9b824751ff84c2f3b0f255eab3526a",
+      "afterSha": "b98ae5167a2f0f83de9603ef8f22292475de2a2ca6654f92417209d79fd09a17"
+    },
+    {
+      "name": "是完整开局数据",
+      "kind": "source-declaration",
+      "beforeSha": "7cda3819de345460d96cd9542c0295b8f7d3387873f5933be9e0f4479cef0098",
+      "afterSha": "8fa39ceea43cc625c11c1db39697ee768c0d00bf93d7d3c32fe988aabf4b8dd8"
+    },
+    {
+      "name": "开局指印",
+      "kind": "source-declaration",
+      "beforeSha": "55c1b55ceacfeee3092506a492a0a3edd42b00a9a75e7c0665ee9335ce1cf810",
+      "afterSha": "06ee592a0156e58bcf76589138e9722ac62a5447162a34b0cf2f6198c6240b99"
+    },
+    {
+      "name": "直读楼层数据",
+      "kind": "source-declaration",
+      "beforeSha": "f148705c9dcd9ee6bdcc118f5d61dc7a730ba9acb86c034f9f5f32682e1857e4",
+      "afterSha": "b3afad7681685bd2eb6a16b8e4c197c8c63cde3481abd60b5a62307141f7feb7"
+    },
+    {
+      "name": "查完整开局楼",
+      "kind": "source-declaration",
+      "beforeSha": "d880b0480d5b3f22c815d2dd3f454cd7b431043bdb67a4238dea2dbfb3aa790b",
+      "afterSha": "128e30bf52fa767812d4512c4a7592f7d7bf9853938af3fa0e9e47bec635558a"
+    },
+    {
+      "name": "就地同步",
+      "kind": "source-declaration",
+      "beforeSha": "0817f36cdf07b8a40316e957ef94104c21e0924ce1968709e3310739cc868c2b",
+      "afterSha": "baf14ac151fdde2c5800c348f2dfc6cda8bc5e95378b5821e78ef78417bef4fd"
+    },
+    {
+      "name": "记结算异常",
+      "kind": "source-declaration",
+      "beforeSha": "98a825ff61cb477357b207e88b7a8a318ba641ecb2b83d0804862de5b179b8a0",
+      "afterSha": "8555ad74d3f1172c4c33ba55259984bca2fccce322384f7671fb59ebcab8e788"
+    },
+    {
+      "name": "基线样",
+      "kind": "source-declaration",
+      "beforeSha": "b5b63ebe69a5492a28cea1a9316618daf56a418f11a9b69ba4c410e556e3f27b",
+      "afterSha": "07966746722c6fb2e0d22b834bbab8c9dc29525c5743eeedb64c604705809e2a"
+    },
+    {
+      "name": "承载归一",
+      "kind": "source-declaration",
+      "beforeSha": "b6ea06e971b8cfde4f588e7caa6c652f1cfc5476825bff1258f055bbbc392571",
+      "afterSha": "61b1cb22f1e260c67a39004d7ad36f65f68d571fafff1d2d7d3acb98581fda68"
+    },
+    {
+      "name": "是承载标记页",
+      "kind": "source-declaration",
+      "beforeSha": "f9f0fd95b5b825dad758909e3c060ee281f3091a6799266a16e9caa046bd0cd5",
+      "afterSha": "e269b6c49082173180c9823a6a13013b79058f833502a4b4bfdc28f79e861105"
+    },
+    {
+      "name": "是承载楼",
+      "kind": "source-declaration",
+      "beforeSha": "436a841e9a4d01ceb5f68b529a213cec1386511604be556c914252dd47bab438",
+      "afterSha": "b83bcbfa8df09dd412062706481cb19d9fd1e12d6c0fdbedc35fb6b4a7631a99"
+    },
+    {
+      "name": "当前叙事楼层",
+      "kind": "source-declaration",
+      "beforeSha": "240726dc11dc308afe1848af220d878d7ba4d5ac27c5c12548cdccbcb5976a1d",
+      "afterSha": "398fe2efe29e9d2aac11beaeb7d37ad93b32f1fbec045a0becfb205f93e68920"
+    },
+    {
+      "name": "叙事锁生效",
+      "kind": "source-declaration",
+      "beforeSha": "a1830fee0ef510153a1b5d7813cae5025f0a4b2fe08535fab414784a1051fa1a",
+      "afterSha": "269802e2be21ed1ab891a580a17f2aa2792d4e6363f0ea3227aa3a666b569bca"
+    },
+    {
+      "name": "开局配置取档",
+      "kind": "source-declaration",
+      "beforeSha": "d53a90d982a0c3f3b3b5d0852816b06130f24b0d4073de13e36da1b04df0ef3c",
+      "afterSha": "c26a6f3906913255294635c1c2ec00e4dd9ec7c41a63cc871c4288697ca90ad6"
+    },
+    {
+      "name": "A线同伴档案",
+      "kind": "source-declaration",
+      "beforeSha": "dc9522ed2e033d217db92cac925f9bc0efed081ed5e478bcf25baeed73583f91",
+      "afterSha": "9320dfad6e0da4ed77737177e269d9ae1f002201884d02326b749a07be619b7d"
+    },
+    {
+      "name": "叙事锁开局档",
+      "kind": "source-declaration",
+      "beforeSha": "af5f0fa82746bc34f78acae7faa4e9db24e5654e80d651c5258d3d65206f85fa",
+      "afterSha": "091139b7ac2b6f3993f08b4d071881d12aa8f135090b92e5cbfc40fd7e79cc5f"
+    },
+    {
+      "name": "目击短指纹",
+      "kind": "source-declaration",
+      "beforeSha": "fa74fdef0b37a85b8a0a2f6c37adc3927ab7d9d00e8f7e99a0b275398afd8824",
+      "afterSha": "625d85a7a7365dbb69e53c14a6f37d5d3d37e9c3e8cd988d6f8105dfb2f7ff59"
+    },
+    {
+      "name": "目击读线",
+      "kind": "source-declaration",
+      "beforeSha": "5cb8c9955b4f8dc175a46867a24fb9460e621862e09d2f8630f605c72a293238",
+      "afterSha": "1ed60be9113f2228f10f3a518a4428c73f2514eb399a790d8b2aa81e702e52b4"
+    },
+    {
+      "name": "目击当前线",
+      "kind": "source-declaration",
+      "beforeSha": "56da17e6cec667c175aae35ea2d62d2c10bb620aa7ae7f1a2fbb3243bd19dece",
+      "afterSha": "751346a7e2d8c1e848bca333c1066621d79b6c0b8f1c9241a6acd238273628cc"
+    },
+    {
+      "name": "目击现标记",
+      "kind": "source-declaration",
+      "beforeSha": "024d51c7757f1fa144cbdb72d46345b76cd3eb0c2377e43f24e795f1106c4c25",
+      "afterSha": "bdfa5efea4955b48e878cc15b09e488e5860e106d13134064b42408f4208497e"
+    },
+    {
+      "name": "目击写标记",
+      "kind": "source-declaration",
+      "beforeSha": "3a9a31eed2da0f7e67eec654dbcf6459a512e8fc9dff92bbeb6cdc09c7d38afe",
+      "afterSha": "f1a0e7892cadff8d8e53ffd8b236389d9f7d05ee755e14a1207e867cc8e6db8d"
+    },
+    {
+      "name": "目击继承标记",
+      "kind": "source-declaration",
+      "beforeSha": "0de0d4d0b8edbea2c90cddf1b0d9650d06045bda1cdc7302f2321d3d53ce13f8",
+      "afterSha": "9f414e51819f43ed53e37695df003c0bbb485728a21282ace7fb9a21b7f82ff0"
+    },
+    {
+      "name": "目击楼页身份",
+      "kind": "source-declaration",
+      "beforeSha": "acc6fba646ae93fed4bccdeb71fb5bc1315dc85a36be59f455edf28af21c754c",
+      "afterSha": "c718a9897c28e42b5e3ea702313409d224183aa7b93006b1aeb98047fa638236"
+    },
+    {
+      "name": "目击造身份",
+      "kind": "source-declaration",
+      "beforeSha": "751269b53b26667375f85facf307b0d4b3615d3370bf0d239dca92e20d65db0c",
+      "afterSha": "4e9d89e3b817dc4d210ea6b8caf5be6dceb5d8d924642b8f81c9ff6d1c2c2a4a"
+    },
+    {
+      "name": "标记主角目击记录",
+      "kind": "source-declaration",
+      "beforeSha": "51b9ea0dc23d96a7b970dfc9ae4c2af2bdf38e3b3be8dda7663e5c2d33a418cf",
+      "afterSha": "217df13509910ee309c3d140c128d07c02b16b0ec6b3d273bccbdc66fd071fd5"
+    },
+    {
+      "name": "敌表归一",
+      "kind": "source-declaration",
+      "beforeSha": "6066baf9484156d5e224a73e96648a39fb42094824f91182e1a084ff45c1d036",
+      "afterSha": "fb8c3b8548f21584d518687b61a9f9f7d3d1e4526f35ca73be8a7c2756d5bb5e"
+    },
+    {
+      "name": "记敌人证据未采纳",
+      "kind": "source-declaration",
+      "beforeSha": "0de2966612f4aef20ba00c10e40a2f842e5082ec43687f07f93952e8947a19f3",
+      "afterSha": "3dc28ee86faa1db914e023c5521e172621a6139a359aa01c0d0d75a85455e9ad"
+    },
+    {
+      "name": "敌证线号",
+      "kind": "source-declaration",
+      "beforeSha": "809e6f394ddbbafffa87466e43bfaea2e1e1c14c2b8a78ded97abc406603bf0b",
+      "afterSha": "197830f41845f4507c268e9680c351c1df09301e513fd245c58889b2b976f557"
+    },
+    {
+      "name": "敌证当前线",
+      "kind": "source-declaration",
+      "beforeSha": "7b62d57958269838fa6cfe681ffcf5f08435f20358233969a4ce9c246613432a",
+      "afterSha": "55b133ad93ccc04a15e9431e1c09893b6f4c647f65551f6fbcd97982b09977c4"
+    },
+    {
+      "name": "敌证时刻",
+      "kind": "source-declaration",
+      "beforeSha": "34a13a05aad7e222c090cedb0b8a2ba5d22a7a10667d1deccf030b395575df2f",
+      "afterSha": "24c311603a374563f132bb508b7f7c34b5193e1fcf8032eeb592f4358a9f6d5d"
+    },
+    {
+      "name": "敌证聊天",
+      "kind": "source-declaration",
+      "beforeSha": "991eca834de3426906a447b80a850f0f43898dadb3b0c3998ef58b6e44390215",
+      "afterSha": "1902d31c9aa881db57b944a691d29d2251c055422975c124241d03c6cbe09f62"
+    },
+    {
+      "name": "标记敌人遭遇证据",
+      "kind": "source-declaration",
+      "beforeSha": "8afa31fe2f4d1ab89a9663a083c6a2821463d788e763fa5a3eca2fd5723b708e",
+      "afterSha": "9062aa410eea9a48857a4c8ea03cc6839bf2cc32615a64539286a6f24201a8af"
+    },
+    {
+      "name": "敌表指纹",
+      "kind": "source-declaration",
+      "beforeSha": "551fae0066386b1aae34021679b1780015c0c386d2a78184635970390b7d3f28",
+      "afterSha": "f5abb859809ac804cd8c0b04044f8e75ce9a4576cda86cb045d14f3f55a98188"
+    },
+    {
+      "name": "证据输入签名",
+      "kind": "source-declaration",
+      "beforeSha": "bca3265b90e7ee10b3f22c306cf5c675d756a5abf120b0d4126803176d9eb5a8",
+      "afterSha": "0c04f8318fa2047055c30e9a460aaf144d3f0adf5240f53e26bee1ff632a55ad"
+    },
+    {
+      "name": "敌证据轮开始",
+      "kind": "source-declaration",
+      "beforeSha": "a409ec14f25f1d94e6897da8db339b84ddf698e2d42d28acd10f95df79018176",
+      "afterSha": "c17735137cfaed68a534f15b16a4b1c344b08d8380567a7b3d21c61dd8f30a83"
+    },
+    {
+      "name": "敌人证据铸造阶段",
+      "kind": "source-declaration",
+      "beforeSha": "cb40cca509525efe143cc1190ab57522bab7df963a26df3975c50a1040aee771",
+      "afterSha": "eb030c4c9554b84b3d2b2fecfb68dbe09ced43e5750e437ff49302b115b22002"
+    },
+    {
+      "name": "宿主上楼层",
+      "kind": "source-declaration",
+      "beforeSha": "c044181193dc55609aa7c04ed5a2df883822c8097bb34cab3dd7ec18d80809f8",
+      "afterSha": "bef5fcf7e292d98b29d939ca5676c317c0f537efb0ce99bb57bf9ada0bd07411"
+    },
+    {
+      "name": "时间下界",
+      "kind": "source-declaration",
+      "beforeSha": "8df7ae821c058f03e6b2e135e0a927699fd076bcc68d741ecf95add9fa6475ff",
+      "afterSha": "c3d042ee048201a09b036405e379dad80201d8d73ee771292ec97d6d127b9986"
+    },
+    {
+      "name": "卡片非负整数",
+      "kind": "source-declaration",
+      "beforeSha": "1523e21754ce1444aacf434fad79d5935b6a525ae564a485f04ae02f3f970c49",
+      "afterSha": "2925511de9e735824d3c532cf17b5328024cd12e184e0f9ddaf02b9577ffb03c"
+    },
+    {
+      "name": "卡片聊天哈希",
+      "kind": "source-declaration",
+      "beforeSha": "dd41efee8dca56f097ed7bc12f31681490955ce85b127f73a52df129a7191f0b",
+      "afterSha": "291aea1cb1feac4d803b84fec7c91233ebca182d9a5c8f36eadb06c6eaa3d29d"
+    },
+    {
+      "name": "卡片聊天标识",
+      "kind": "source-declaration",
+      "beforeSha": "31dfb75c7096186ad00fcc9a685798d2415ca9bfc748ef75347c8f1882f5015a",
+      "afterSha": "3f313f678644dbbb0ac70c2fb6e8d3d38d2015c91e66b71be04f41e138e687ed"
+    },
+    {
+      "name": "卡片目击线",
+      "kind": "source-declaration",
+      "beforeSha": "fc6f88aaa5c204ab293269663dc421d7b1fb7d67dc3ee97f1b896968fe397590",
+      "afterSha": "81f3fbcc4f60a6d1f9675087fbe1ff4c05aa97d1f48c37e4801ca690362370b2"
+    },
+    {
+      "name": "卡片坐标",
+      "kind": "source-declaration",
+      "beforeSha": "c79e7ccb2dd5a6eea3402ba061669b1a590ef11cf7408dfb4c11103cf597042f",
+      "afterSha": "401afc8f7b86094f65788927e0934b4e507cafb5756b7037387a15b2eb6a8731"
+    },
+    {
+      "name": "卡片已用身份",
+      "kind": "source-declaration",
+      "beforeSha": "aab7b0682aeac22692a6c47f7f74ddd37527ff344100ca6387b7fd2533efd984",
+      "afterSha": "7cc66a455e0010490982af4adcdf04644fcd2b7f29f0cee39e4fb737142373fa"
+    },
+    {
+      "name": "卡片签名",
+      "kind": "source-declaration",
+      "beforeSha": "51eb07e1fc6add78b96feb9a0c8582b94422a79261ec1a49e66a6aab18885270",
+      "afterSha": "70ee7b07146464c77ece53da2bf4cdc6c16ba44b5c7a26f5ac495be6b54a68fd"
+    },
+    {
+      "name": "补铸卡片身份",
+      "kind": "source-declaration",
+      "beforeSha": "cbcdbfaa3a4a1b34503210b4e25b3a2088d27b8ddfac4b938c46756f12f7f642",
+      "afterSha": "dc70a5a2eb8f28edbee9d54b0e957abfd9d87efca7e5fd473861eb5dad7e795f"
+    },
+    {
+      "name": "待办注入撤销",
+      "kind": "source-declaration",
+      "beforeSha": "5fc002d582071cf792e20185d9ccda6bedf41523cc3919cc0c702de4d061ec08",
+      "afterSha": "36a466b4d22e35bf7155e09139259751995063ef52958b5da5d58eba7e2cec7d"
+    },
+    {
+      "name": "生成需排除末楼",
+      "kind": "source-declaration",
+      "beforeSha": "a510f483f7a04d1c306b0fb44f82524065f26c66da0cc2756949a4318a7d57f7",
+      "afterSha": "1699e794e2739681afcbe5728ce7043ad6222867b52797a9825f159d8d1c8836"
+    },
+    {
+      "name": "页指纹",
+      "kind": "source-declaration",
+      "beforeSha": "69401777d9f169cd04009882de77ad32e36154f75ef83af7d4eba407e8d80cb8",
+      "afterSha": "c24c126a9ec253a73dca0ab449a3be7a555e66c65703a68fbe62b5a3b30d08e7"
+    },
+    {
+      "name": "规范页号",
+      "kind": "source-declaration",
+      "beforeSha": "3779d01691895b7c7a2c78ce90c57d84d62412c29cfeae9e7cf09f0dee5dd9a3",
+      "afterSha": "f848e769f00fea6d009dd3d89d4a3f94859bb7498ae0f0467d59b13dde5f3599"
+    },
+    {
+      "name": "读楼层页对象",
+      "kind": "source-declaration",
+      "beforeSha": "60243a011e794dd5f0e837a37b0f2d9e9618c91bb93682dc6d5ec151f6a1285b",
+      "afterSha": "3f671addfb05a7ec7bf8de1b634ef2fe5aee3eacc894a277e5a13980ee1ce706"
+    },
+    {
+      "name": "页有基线",
+      "kind": "source-declaration",
+      "beforeSha": "e018d6b9f5b74494634d3ff6d3b05dd805802caff0069bac2621965a611284c2",
+      "afterSha": "b4e8bd96b79766558caaa10e7d4953275a302058e34f5dc3eb2a49b78f49f7b2"
+    },
+    {
+      "name": "选生成基线楼",
+      "kind": "source-declaration",
+      "beforeSha": "d02d48321d871d07f221107a1b44ececc6183c62f689c91b3ad795648269855e",
+      "afterSha": "0bdbabe6ca0f61afb035354ea5add11c0bf06a5343bd0faf288ffc03e34200e2"
+    },
+    {
+      "name": "生成前归属",
+      "kind": "source-declaration",
+      "beforeSha": "5d8b9791ac90bb94483371eb2bd0ff82d859b329051f6cac3ace20ef30fb1ac2",
+      "afterSha": "52a514e1d33a0813c3b40c5cbd9949b9a98a320335147142e51d650cc9578a3e"
+    },
+    {
+      "name": "生成前归属仍在",
+      "kind": "source-declaration",
+      "beforeSha": "fcbc3591a029ff4591f1ada544d20d3373522ae865c30b073c7440a6537ed06f",
+      "afterSha": "c6e90b2ce087c4c5e9e0cf4a435bc03053bd5341896290efc8ab02f03e387452"
+    },
+    {
+      "name": "消费反馈待确认",
+      "kind": "source-declaration",
+      "beforeSha": "c2114713c413e500ad94c5f1d2f23dda2549306bbdb16052fbc120697f17af0f",
+      "afterSha": "7d9134d51452efac6710966ca5375d18c24555b4e312742c311eb85ced98ab52"
+    },
+    {
+      "name": "决战重围收网时刻",
+      "kind": "source-declaration",
+      "beforeSha": "42fd93d9b0f337425a2ded3a6a11e2a6ced7c9fd0d993d33da8c642bae1bb1a5",
+      "afterSha": "54e120efa30a57b8906523c6e97d8232b7371072181009cdae2711e8927f843e"
+    },
+    {
+      "name": "决战重围到点",
+      "kind": "source-declaration",
+      "beforeSha": "939ccd4e6c9113adccce09f272592dff29d6d94d46718565de5f003bbb70c21d",
+      "afterSha": "6f8d3718e6f6657e07f63ad7fdc0ae40138aa6240effcfdf695d810e648aede7"
+    },
+    {
+      "name": "记缓慢死亡",
+      "kind": "source-declaration",
+      "beforeSha": "7d74ad920102ea50ab12b6117f0a861d7d5e8abdbe8cacfc1eabac86ab1b5930",
+      "afterSha": "064792398b103df850b58f3dbe8a42770a631b63369032c1c1259121c022a748"
+    },
+    {
+      "name": "效果结束条件有效",
+      "kind": "source-declaration",
+      "beforeSha": "eec1bf54fb6ae54bb2d27537d3906f2cf965c8f1bc3d285ec4c1062de212f03d",
+      "afterSha": "21595957efd6d8de95a50087b8b51c38a103e02dbb70e39140812a95822facf7"
+    },
+    {
+      "name": "效果结束条件满足",
+      "kind": "source-declaration",
+      "beforeSha": "5fa0f9e1c114fb48a26031bced23ed45d48fbb27299959dc8f9b1aeb96416130",
+      "afterSha": "b391566d60877fd204b0b6a3d604f61785a74379c4be94dcc246cc373ef3a583"
+    },
+    {
+      "name": "效果有时长",
+      "kind": "source-declaration",
+      "beforeSha": "70bbfcc15f0bd2318e389740a3419ef034ad237ed3b686903f0575e5b2c65d16",
+      "afterSha": "4c356a598dfc7046220f5a8b9c708ff7eeade5672283f94c708c24169208aa82"
+    },
+    {
+      "name": "读疾病危急度",
+      "kind": "source-declaration",
+      "beforeSha": "3f40c7b2c5f0556030dc9611af4f82be6fb1bd2641dd8eaa0b032b6b096562f2",
+      "afterSha": "efaf5b20484008e9a523187122d6c8546036fcfb9da1a9c615ef967b1440f44b"
+    },
+    {
+      "name": "存在真实冲击",
+      "kind": "source-declaration",
+      "beforeSha": "491a4f53557de6b1e3323021d75f7dbd43a3f98b5fcc5cfbaa64e3bfed0f249d",
+      "afterSha": "e099bd7ffb24b0b6d6259b3991facb91109dbf5622d122d16e4a9c2e156be035"
+    },
+    {
+      "name": "清本轮冲击",
+      "kind": "source-declaration",
+      "beforeSha": "9c9ff896bd945081817f036efae276e08daa2059d7518495f8f67aa28f485d6b",
+      "afterSha": "4886a7f4b3720b327426ff12066faeee869da385c86cb26546dcba3473409e23"
+    },
+    {
+      "name": "结算保存前冲击",
+      "kind": "source-declaration",
+      "beforeSha": "96a88cc4001690f2ac80d023e8b385b98215725b4f04d819e11b21faab81baf4",
+      "afterSha": "06e0b80331759dd043298d3059d3d3780e49dcdc52c8b59316ba7cc8b979433f"
+    },
+    {
+      "name": "成就聚合",
+      "kind": "source-declaration",
+      "beforeSha": "2389c548d35c16147c03ea555369d8562bf20e4f17461f566109b44189ccc4ca",
+      "afterSha": "0f2984e52c3ad8f56d9a559a103186f95ad292b3dc8ac4686ead51706326bf0e"
+    },
+    {
+      "name": "已到激活时间",
+      "kind": "source-declaration",
+      "beforeSha": "7708cf23981316b65afc92a8b92fba23e9d41bab605bac6fa8dbfa8105fb91fa",
+      "afterSha": "5d7d6c0753cef83a63052e91b390edf704cfa5cd97f1796f7e7bc34a174d57e3"
+    },
+    {
+      "name": "已解锁成就列表",
+      "kind": "source-declaration",
+      "beforeSha": "627e44fff2541f20e464500f8908d530a0dd4ece6db66fdab339f1d8b99ace6a",
+      "afterSha": "024bf8f4b7b2189b4d61c980865eabd3b5cbc123219f4b2c98f7fc50f4a49879"
+    },
+    {
+      "name": "未解锁成就列表",
+      "kind": "source-declaration",
+      "beforeSha": "5bc29b1ac374aea1e58833c4266c1df11a8580d0d6c01fd627a4fe25a61ffdfb",
+      "afterSha": "47e64ef5bd6099bd92cd4edf4c7439f68c97f3ed0e0989c35430909dcf09bc93"
+    },
+    {
+      "name": "状态栏成就列表",
+      "kind": "source-declaration",
+      "beforeSha": "9198afefd02feab23931858cd768ff7cc593899a5efd4f12b47adba8e1dcbf3e",
+      "afterSha": "d5f2a35a85e85b98a63186b30405481907d5d68fd38b663d7c7ff1b2af419311"
+    },
+    {
+      "name": "同步派生",
+      "kind": "source-declaration",
+      "beforeSha": "c6a9ca48dcf92cdccba08f5bbce8e29ad80fb9787e98f7f8e1c43c8d53855f74",
+      "afterSha": "1d37bd964e9a7317ce533815c1233431d494a68280cf87af819a5223ebced765"
+    },
+    {
+      "name": "成就聚合值",
+      "kind": "source-declaration",
+      "beforeSha": "df2e7afd85ccd513d420879638f49b54d6720ec739b86fce9119f0e0ac961d4c",
+      "afterSha": "863446e14106b11f8df4171ae317dba8e3e206f0a6ced8a3c8e65a45b4c51897"
+    },
+    {
+      "name": "结算手机",
+      "kind": "source-declaration",
+      "beforeSha": "c35e11b5967d852d612077788a218367796cb42ac6e6ce7c772bfe7ed9cca5c6",
+      "afterSha": "8d78d49b165c00d42aa896063437e696449adf194e8f89ceecc9cde316dc49ce"
+    },
+    {
+      "name": "pickColdEndpointMode",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "bb1d8e49acc964e1fece11b8627eb17e40a19deaf2787ab41de7734010565583"
+    },
+    {
+      "name": "决战重围收网分钟",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "68317616a6cd9c5b5270c67a24ff72e25d5ece0abd191d9b77d3758a62f35c08"
+    },
+    {
+      "name": "灾殃技能剧情资料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "06ae480b8833aaea9d426b3093e38e47fe9162fe8cc97edcb5ac4ad4ce5de03a"
+    },
+    {
+      "name": "敌人铜毒剧情资料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "375712ba06f03ed7c2214d936528bd59171ef72eee744b575fa98639ef885cf4"
+    },
+    {
+      "name": "稳定补给剧情资料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "7464479ddffb367aa7bb7bb3bd6a8bcbf4decc1bf571076dc066ee410c86cb73"
+    },
+    {
+      "name": "formatCombatStorySnapshot",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "9998c0574c9e517cfd867b9c7d8bac4b9e218360ac8f9325c5c13c07954c2578"
+    },
+    {
+      "name": "记状态效果结束",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "755cabc54236397d3713e3e723842316e54ae9fa71cf971e82d6137f79a38daf"
+    },
+    {
+      "name": "清缺火制作标记",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "b11607139eff3f0bea7faa982a9dd82eef60f7ff3811fb4b77b10a9f3b66dac0"
+    },
+    {
+      "name": "读签名行军控制",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "26bf898fc0973b158f79245b0dd42c88acb8ea4cc4d7a8edba7388d416154460"
+    },
+    {
+      "name": "支付签名行军时段",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "77953c53fe0895868f47c811773821b66a333445ac0842310a0eff1401fe467e"
+    },
+    {
+      "name": "关闭签名行军本段",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "143d67dbbb4c6112ae7264d350f8c6b548246230c57b1b0574e0e47c89213e50"
+    },
+    {
+      "name": "读实际行军分钟",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "ca7539f63b298440ccc4a36eb2df5089229b22f6762d804198e5f23cc2134912"
+    },
+    {
+      "name": "结构化制作环境条件",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "b850f0ffac7a5060edcc63b6c32263a7c2b18be49f169989462c241a729feac6"
+    },
+    {
+      "name": "制作条件状态",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "be54ea4369142fedca88195c9d7e262c8ed02407fccf077a1d10fae8bd4e3db9"
+    },
+    {
+      "name": "制作剧情资料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "f70d8953cb5997c5564063f32c639ed319d268cedec1ab4553bfbfb293a41a9d"
+    },
+    {
+      "name": "清不满足的制作标记",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c014f163bfdbc3517d27149272131ffc9d5a36a2428b4f15ce2bf9aaf17add16"
+    },
+    {
+      "name": "整理同行背包",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "2ef9bda2d7baa17a56e65573ce68713dacfdd9530cb40ee6e9d2f7ea0b4b58ad"
+    },
+    {
+      "name": "仅同步赠予回执",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "ea99497374f55612b95b0db0ea40b43c3bc41975058fd73bd1790739154c8c04"
+    },
+    {
+      "name": "克隆赠予冻结引用",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "192e9664813b6d0207de7f6ff8b90409a81056e9eacf5b62c17665ea330c07ee"
+    },
+    {
+      "name": "处理赠予请求_本",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "0390d5d0b11725a8fcad7cfeb22aa05882b0a778c5e5dc8e69a1b97f25dfd585"
+    },
+    {
+      "name": "同步饥渴状态",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c06827b14f624a785fac8c468b5777b4152523e86d5d8fabdc0dddf02935e6c2"
+    },
+    {
+      "name": "读效果条件值",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "a852ccaad9e1436050a95777055028c6cfa1615f7f8d61360fe43d8db51b683d"
+    },
+    {
+      "name": "效果条件可检验",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "9ab357a3e401fdd965373435360118a9b8588ebb97d10805f2d11f0990b832c0"
+    },
+    {
+      "name": "效果禁止回血",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "ac95c263f0b8a950b491fb4af1c5e38e79c3a0192ffc9950f70a5655ade5a546"
+    },
+    {
+      "name": "效果时长已尽",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "f58f2f6d872d225716f439136c78358011647406cc414c95219ffb3a61623e23"
+    },
+    {
+      "name": "效果期限有效",
+      "kind": "source-declaration",
+      "beforeSha": "66df5d9c58631a16540b5b1ca354173660a3270ea5c59f4534b18f78e3dbd075",
+      "afterSha": "087df9bb2c39295574f18e1b92adebf3efdf52b49884b36e577992ef44719e6d"
+    },
+    {
+      "name": "状态效果身份",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "ab8211deb03d861f274a7dae148caf17d781c311ae9171e32576761edf900196"
+    },
+    {
+      "name": "归一状态效果",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c1e7ee2f1ef1030bbf934a572ce4c1f941a7134c68abf2d3243236fc5477d22c"
+    },
+    {
+      "name": "同行装备选择族",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "4883f997d73cb8081e28a3b643363ad30411685b2fd9b210be9f307a119798f8"
+    },
+    {
+      "name": "装备目标同伴名",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "945948a20532ba67ab37955034c3e3ecb23e8ce4d6a6bb26a8c3fa5ce2d8330d"
+    },
+    {
+      "name": "同行装备角色",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "adab974073de9e3a1c7b38184adb6e03774edfbb552f4347d6507c2a05429cc7"
+    },
+    {
+      "name": "同行装备容器",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "660db9bde1ad99833b9ebc6fed3e11ab69abe53627a98b2642ae3f4bfe927089"
+    },
+    {
+      "name": "同行原件位置",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "7ed8753f90fabcd16b10b2bfbaa0f64c453a41a66a62a8998d694970b403b028"
+    },
+    {
+      "name": "绑定同行新增装备",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "2d7876599dce87ee7eadb01d5e7bcb5f86f285fa68120f05b661b1fc53b419f9"
+    },
+    {
+      "name": "跟随同行装备副本",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "1caccb11184a253bca108ecfae442e7b9880da3430b6f82fef91c7bde8670532"
+    },
+    {
+      "name": "有燃篝火",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "2c0cf99f05f4a85821fcedc4ff6c1a6fc2a67a8c55dc0be40af10f979482f92e"
+    },
+    {
+      "name": "已知节点污染转场",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "372eb6e357c377c3f1ec0eebad8638ea5d35f90b4da52d1c43974f11a8c5c783"
+    },
+    {
+      "name": "算灾殃技能范围",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "0339c3dffea828ec78776766415710ab3aac2d8b837ebd3832d170c382849a87"
+    },
+    {
+      "name": "效果段内到期分钟",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "2c678e06ab5b8e559aa24da5e4455bd3e2ae23be5ad84ef8d1a22c0e0737337e"
+    },
+    {
+      "name": "段内温差",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "4e984de6a6a61ffc177ad2ab30014b615634161b97a7a572b4fbea51f6e649a0"
+    },
+    {
+      "name": "疾病温差区间",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "4b48c16d4341d113be17ace70add907a9825e34862ac4b0af4d3896355e3a74c"
+    },
+    {
+      "name": "结算记史时刻",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "65b127b4e01d108df01e997e7216e9d5f1a935c682791d34df0eeabcdf643002"
+    },
+    {
+      "name": "存续敌人架势",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "10005a377e8294d023950f9570dc78c126aa70d08c4c7be9a6df477820aac714"
+    },
+    {
+      "name": "结算敌人破势",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "214d439c979f165d5938e3c558647bd8b59cdc4d21d41d4a800d0bb67008e552"
+    },
+    {
+      "name": "取敌人正架势",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "9634d3b966d313307b7595498a48dbdbe79b6c4e9f452332ef69c011532ad0e8"
+    },
+    {
+      "name": "剧情字段文本",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "d467678fa84e537fddbcdd2b410a3e2916c7b81c04acb699defcad54c645f6f8"
+    },
+    {
+      "name": "剧情剩余值",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c67d1c818082f03001009e4eb65a66a2ca76966de58e01c725e353311ecfd1a8"
+    },
+    {
+      "name": "剧情剩余时长",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "cf5cd0ee57b8147639819c9cbb4f188e3e1b29f00d3df708013cbe22743c78d7"
+    },
+    {
+      "name": "剧情资源资料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "59c2916f400aaa2328556fb20114794f0c0dbbe97d130fb28e659e85dd68c0f0"
+    },
+    {
+      "name": "长休剧情时界",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "73338efbc34d7cf9069e8fa2ca8613b2c3193693e72ffeb28a8a4de52519b962"
+    },
+    {
+      "name": "readColdTransportReport",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "d3b8e005f75174e38dd07054e67a0b37f8cb60f1934290d96f2ca7b011c2a5e0"
+    },
+    {
+      "name": "coldTransportArrivalTime",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "db8a4dd0580cea8f6d0baee1af14ba70d8df86e1646365a27568fa29d670f2e3"
+    },
+    {
+      "name": "coldInheritedWalkingJump",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "b9fbd764e59db45ca46e1c7095d7c0a6fed64e33aaa91bbf29abc1e9286b2794"
+    },
+    {
+      "name": "coldJumpWrite",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "505a217f2a4220c163f67dafac986d1eb3f9e903554b88739cd100d9abc0f2e6"
+    },
+    {
+      "name": "coldCancellation",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "111b4751c2a25ad3f06bd128437d94e92ecb90ebfb492a5cd172c2205ddc9f5e"
+    },
+    {
+      "name": "findColdTransportEvent",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "f6606620fe6b9d8cfd33c648a805e738fbf59ed27de7f6a7bbe3d85ccb8f21af"
+    },
+    {
+      "name": "已知同伴物品候选",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "532b91829207647f1420bbe0d01755b1ac69f721a8330e4097ba5a26691d1943"
+    },
+    {
+      "name": "处理轮末制作",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "f90edf92246c0770463f1713923ae267cecf668ac7df267002e11c3d33160db7"
+    },
+    {
+      "name": "生成制作成品",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "ba96e950b9234ddd40405a3b17757a2e676d5c0ba63b37d590b10fab172cde2e"
+    },
+    {
+      "name": "充电宝速率",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "88f3ef17a4b5fad44ba11849947202ef2cbd70537792bff0af159bcf1eaafac7"
+    },
+    {
+      "name": "充电宝供电顺序",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "a0a5c812fc6cb6d00bb97c1e4b1b05690589b4bf4d60923a30049c8832f3681b"
+    },
+    {
+      "name": "剧情充满时长",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "a0f57db789ef76f36cf4e8ebfc4a3b67f5fd5fdbdb1f439e3a9014115499a223"
+    },
+    {
+      "name": "剧情充电资料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "8adebcfb4d070e2b508bd648e49d19590da5a3f459b6b72414a6a7afdae81739"
+    },
+    {
+      "name": "规划制作材料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "9c6684b8b4d7b6ec459f20f1c6d770da6a570862f552240d3c8eebf4e5814ee8"
+    },
+    {
+      "name": "改余料质量",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "2d9373e3ba7d0c1a92c3e7f52c27ab6cb0e70da247101969679845622c14ff3d"
+    },
+    {
+      "name": "提交制作扣料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "a2cb3b4588fd583290a112917aa618e0d213e1675864168ad8afd5194a533e68"
+    },
+    {
+      "name": "灾殃战斗时段",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "cf9d9c387b35cc7d16f30e4bd7eba87b30279d6e7d645a80591281234a62ee43"
+    },
+    {
+      "name": "跳跃身体分点",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "1c2db937ee7829d58668467f970187fb74ebc8b29efc7a4fcbc7c9ba326222cc"
+    },
+    {
+      "name": "记拍照快门",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c5deca2ac9c5e9a84eaeb810e93d739f047473903e2928b2fcbf8c03c8709118"
+    },
+    {
+      "name": "计划实际口粮段",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "d3795d4423e47bfabf630abb992a5569f98192a1ea818825883066c1aa1b1fde"
+    },
+    {
+      "name": "食物过期率",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c47b95123d3e2be647ee193a97ce8c1191041b58d7d7b3f0055d5bcc53cf478c"
+    },
+    {
+      "name": "清理篝火",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "752a668878d3f627414c3b591c1be66876799e690a7cb7f494e6fbf6caa2f068"
+    },
+    {
+      "name": "抑制疾病",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c84f9c0514d0d9059b41a50133a548746fd2c4d61512e3d6ed5ea43e977560b4"
+    },
+    {
+      "name": "结算已抑制疾病",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "531fc7db877af6c4253907407f390ca02780d1c908b700344d1bf33b3849ade1"
+    },
+    {
+      "name": "同行实际睡眠分钟",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "78f27fc6cf46ee8b4c2c7761166c700d7830f42f28d834686f43a15463348b44"
+    },
+    {
+      "name": "结算灾殃消灭",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "24240a55ae63ecc25c111be796f2368f659465eb82bc0c2a3034e7ae9fb5826e"
+    },
+    {
+      "name": "取佩戴口罩",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "975067533e5bab4d6d775a24cd571312aa44b0f12f5a5fd2ca0d1120fd794766"
+    },
+    {
+      "name": "处理创伤救治请求",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "aff8b540f2566831a684b8c5bb7d343c77766dfda846a1276b797529d30bfa4c"
+    },
+    {
+      "name": "交接方名",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "24af0c49e048bfc8e2346b07bc88fc9a753d1b1f20f883f8b6e9031b9cb5be50"
+    },
+    {
+      "name": "交接归属",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "a0b4cbf58a37d97a14c22542c766e91096fe76361212df4fc7bd0b99f04143d8"
+    },
+    {
+      "name": "交接来源栏",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "fca6083da51a9dcc40a0ba7252b863c675fc10f8dfa3005d73cf34cf6897c79d"
+    },
+    {
+      "name": "交接选择族",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "9696725060541a0704ad44512479f2b6b0411c2f6c6c6833fcf1e8d167223488"
+    },
+    {
+      "name": "场景污染时限",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c46e78f406851b8277aefc53a70c93f1a1663e3c1f99fec403500d72a4df60cf"
+    },
+    {
+      "name": "处理用掉物品",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "e05e05e3609731739ed7c50aee45f8c4b61b38a055d6bb4347cff777dbc235a2"
+    },
+    {
+      "name": "补近期饮食",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "814b9553b49e4c269a591de324fe21130406700b98ea608bf06757499f0c8303"
+    },
+    {
+      "name": "是可食物品",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "16826d81a890de9561caf0f6190ddf15350db26b18a2b27a3d9e4471ce339eb7"
+    },
+    {
+      "name": "叙事制作请求",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "56939852e65b60e5033becc1efad3dc6710cd8dc3d221871a2124829f460f125"
+    },
+    {
+      "name": "取制作半成品",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "705e18df0372f954e13a126d030d673c4c00278e9ea24f789a8ea948f70b6c56"
+    },
+    {
+      "name": "制作推进目标",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "25456aaf5d19faf134ff10b4a1e1f46df64e0fb64dc3514566cb8b9f453d9441"
+    },
+    {
+      "name": "制作推进条件",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "960f071595415d06944da026b4f9efb6e338003df8e99294a1b6868650d4b54b"
+    },
+    {
+      "name": "新自然自愈与连续交战冲突",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c0b0eff9d5bcac09fb6c413932b71ce9c329650d79db0b0fc530adef4307cd85"
+    },
+    {
+      "name": "纠正交战中自愈",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "07f5c094b51047e6f8bd6bf98ec0f5a4c2e1b32dd649708c5868e0a374bb89aa"
+    },
+    {
+      "name": "病伤标签短名",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "d45453c33d0cf55594b4cf8a382d216ad0f6fca05d8267f40c013eee0ed71206"
+    },
+    {
+      "name": "保留病情恶化进度",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "d103f5a41c199de5b6e9ad0c306f8dc545dbed08d53287e0eef87e2758a348cc"
+    },
+    {
+      "name": "结算病情恶化",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "4271ea587856f60584f4a317af6317e8e359277d8a3997b2aeff36f42b5032a1"
+    },
+    {
+      "name": "有效健康",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "dc09e5ae17c1953e95a11f67820f73830f534644db40f41c1b16a88cdfcd1a9b"
+    },
+    {
+      "name": "跳跃补给许可",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "4667c2b97dcccd2746c22e2ed1bb7d7b9cd49347ddd5b86f7f4e7bab79590fdb"
+    },
+    {
+      "name": "取用",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "b0446e07d8e689a91037c05a550bf05a1be2add392012d91cb44a2d4e571fb78"
+    },
+    {
+      "name": "人类感染起点",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "dcf7fbc2ea09e8216a2dda1ff1e409364e3a17bff774e556fd632b6325df097b"
+    },
+    {
+      "name": "跳跃段补给",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c50b0469b708db36966cc3ebe13b932546480afb37aced50d81fb5f0f3760fa2"
+    },
+    {
+      "name": "完成已有半成品",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "d0bf6cc8d4d6d635cdc8d3e84f473c316f5cb3af1ceab19f77f19270bf2d71c9"
+    },
+    {
+      "name": "灰缕症剧情资料",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "5db9873a6aeba0dcb6eeb5358773c8fdc9902be8f17519a73bf42634d431eb5d"
+    },
+    {
+      "name": "灰缕症转化",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "cd6234ff5c1cf4607070997e3b76a1d87d3b8e9d6d756a67230bd263c2713f2f"
+    },
+    {
+      "name": "灰缕症转化时刻",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "b35fcbb8f7b6aafa65b197a5a269b5c988aacaedf25f2f7533c2f2f7022853f1"
+    },
+    {
+      "name": "推进灰缕症救治窗口",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "5a88132b4c12dc0eab4b92621fc38b4481fb2d0d429fe7f50eb528e8b9809d90"
+    },
+    {
+      "name": "长时分笔饮食",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "e4a577e75dc1f2c3fa6f3a1453e65a172b3148ac58fbaef2d1082bdfaac29a9e"
+    },
+    {
+      "name": "签名长时分笔饮食",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "b59fbf1343691044d42fe4c0f54deadd72255c6db06a5a1a3e7c6115139cf7a9"
+    },
+    {
+      "name": "消费长时分笔饮食",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "aa1bc9783cfdf43bfb0603ecd5fa5d6d5f3c75a74112db15393f60e3b0cecc42"
+    },
+    {
+      "name": "coldStoryMovementReport",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "0199dd9cbaf95556d4df981bc8d34eaff7e4ba453c60b14f47794146bb4ac84b"
+    },
+    {
+      "name": "睡眠归时",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "dca5946f66c02744598ecd5b458b0c3df15667812d86c481d1b987531d75946c"
+    },
+    {
+      "name": "当前不宜睡眠",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "cc1cb0dd0222bd3b732b3f648b993be50cb46fd44f81dced5890dca04d71da87"
+    },
+    {
+      "name": "取当前睡段",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "7e87f7d3558263be77fdade07705d1d5ca51c9e124ab72435250645f4edf1f58"
+    },
+    {
+      "name": "下一睡眠边界",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "2daaa51bc0db042ba84091e520447cf488cabc75b8fe5b3e07e5d0509eb9a85e"
+    },
+    {
+      "name": "归时中点饮食",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "292d2cb441b6af48a7a6f113cf84d789f6dadf7f4d2770a4c2dc61dcb3a1fe6d"
+    },
+    {
+      "name": "结算签名餐点",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "4be2de3324d64ef9fe6075f6ea2b61f8f95542637ba44be4f726ab57ac42e46e"
+    },
+    {
+      "name": "本轮步行路线",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "d447c6d9aa0d3fc263158e39d99724443d9ed7f9ab70cafc593c9f6558fefdd1"
+    },
+    {
+      "name": "步行路线参照",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "bbe8c2fdba91a8d55fb75c2b4323b66035d07779d86891a7bbf86dc88a4b59f3"
+    },
+    {
+      "name": "结算剧情移动",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "a5d03548580ec486e1dbc0c6fb353e3c8c213142551bdf7d3eaac93246e0f7a3"
+    },
+    {
+      "name": "同步生命终态",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "104fe51ea0aa813cecad1ecdc0ec0759546a107c402ba02ae67a493b3905fd80"
+    },
+    {
+      "name": "签名剧情选路",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "a464982d7658c9e6ab1c4befc6c6a902d82b00dabcf356103ff8a55d6d1caf44"
+    },
+    {
+      "name": "预计主角健康耗尽",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "e36226510af09560d01fafec20e5ba992fd9b03136b5506a657fc64cd9e560a6"
+    },
+    {
+      "name": "coldHasStoryTravel",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "1caba839b946fcd761d492a4417eeba1a4c4306103486a8e50af262f3a3acec7"
+    },
+    {
+      "name": "剧情步行申报分钟",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "01cf326a1cdc5c3eee0d371739928bdd4c7ce3f55f3e7646965d3e670b61a378"
+    },
+    {
+      "name": "读剧情移动结算",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "038fb5ae9581fa809148c22716bcf6b59df902ffa0f8c153d09bbb0caadd044f"
+    },
+    {
+      "name": "本轮有剧情赶路",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "e9a1d5a93d97d3deaeae70367da9d926c17ec67920c0b3b5208da51f6362c390"
+    },
+    {
+      "name": "剧情身体指标",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "3f9f93e5ff706a0d9c76866f2991ea67f2fd41de06442f3295320025ef4ff668"
+    },
+    {
+      "name": "剧情角色当前状态",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "c43906c91cac5b6eaa46cac0d699ee846c8968ca2ebd5432536abb2d1928b8a8"
+    },
+    {
+      "name": "整理往轮通知",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "0c302ec58b1a2658f05df0f7767b9808309fda488ed5cfcb6f42d8fc97ac79b0"
+    },
+    {
+      "name": "isMapClearPeriod",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "0eed8cdc41f06225b0771c38d0b753084ca7ae3948e986bd2f455ef910007671"
+    },
+    {
+      "name": "健康耗尽提示",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "1653bce7b8836f3178c209c8d707f9caebe0f3362bf3098d6023edf3e88fe3bd"
+    },
+    {
+      "name": "饮食取自随身",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "f5a9e523f05e2c6733d6cc3d976957f8799a3b54e63e5d52e72cae87c1c57293"
+    },
+    {
+      "name": "查充电设备",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "0f841b4815ccbed240009933e86f4c79733bbb00b788c99127e7eb9a04c2a359"
+    },
+    {
+      "name": "最近跳时剧情点",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "fc3882f9a498917723571c102c0d361096bd7f670ffee168724a25d463bbf779"
+    },
+    {
+      "name": "跳时剧情上限提示",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "64f5106c843543e0865ccbcac2f480f0f2e50f4a861d471e598fe0e8cd22c63a"
+    },
+    {
+      "name": "本轮食水扣量",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "6540a662a14b683fbd409ca9e1d257702bd7995517e47f6ed4e8313d8784af90"
+    },
+    {
+      "name": "其他容器新增",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "815fe472b7f903f3fc6b26a2b3334989ac65bb6a9ffeb4d2a27c30b9a92b551e"
+    },
+    {
+      "name": "本餐候选",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "38755db224cc266ddd835f9df0b3f466eca897d530a0e7c8deaa1862e7490747"
+    },
+    {
+      "name": "本餐可用",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "aea4eefef775da854c65a778dcabbd30338a4a7e71ff7b49ef0e12660a0e7e4e"
+    },
+    {
+      "name": "本餐应扣",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "b63553f7d3c2d5c4b8a259b442b4b513dfbfa7447d47018af6ece303edc290ef"
+    },
+    {
+      "name": "签名饮食列表",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "ab97b350874e2ff6092ac7677b7075e6202fd0313c47966e22c8f1a6aac5917a"
+    },
+    {
+      "name": "食水持有人",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "627e80958779dd0b89126705fe6641ac635c15c69cc8922031fd0117a466ea4b"
+    },
+    {
+      "name": "食水成数",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "6752117135fc12a85febe627b33f265ab9d16b7967391f35f85552a38e917515"
+    },
+    {
+      "name": "取食水份数",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "913dfe4def5df156cd98419fc105609df9c6919c0ec0c4cb45209b71d9d3ecbd"
+    },
+    {
+      "name": "本餐取用",
+      "kind": "source-declaration",
+      "beforeSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "afterSha": "ed83d01c3db1bce7abcef52013399e07dbbfec871096b04d2b702713080b434e"
     }
   ],
-  "derivedSourceId": "sha256:ca2765c2426b98f60b434916dd95d0f517ede7c23ec86ed2640886d2f8b0575e",
-  "kernelSha256": "08af27d5473a62372030beb56aca7adb2b3748521fadd54bc32549e7063ed40c",
+  "derivedSourceId": "sha256:13cbb7d14356c240e2eae55825f052be5c4a53ad55bdaf9fdb05bb36de0134e9",
+  "kernelSha256": "5e53d1e2bdc890332bd2cf8b7839841d9c94bfc50cc3dc0fa6625ff9ac92b0f8",
   "scopeIsFullColdSource": false,
   "derivationRecipe": {
     "version": 1,
     "scopes": [
+      "charging",
+      "companion-resource",
+      "copper",
+      "disease",
+      "structured-environment",
+      "exact-selected-item-batch",
+      "narrative-projection",
+      "road-block-removal",
+      "combat-timing-cooldown",
       "disaster-charge-minutes",
       "narrative-travel-cancel",
-      "nutrition-meal-evidence"
+      "nutrition-meal-evidence",
+      "seven-checkpoint-capacity",
+      "jump-checkpoint-retention",
+      "stay-sleep-jump-settlement",
+      "seven-checkpoint-player-operations",
+      "narrative-notice-levels",
+      "narrative-march-boundaries",
+      "narrative-supply-and-combat",
+      "narrative-ephemeral-prompt-lifecycle",
+      "signed-prepared-march-payment",
+      "crafting-conditions-projection",
+      "native-reroll-notice-lifecycle",
+      "companion-inventory-equipment-status",
+      "companion-equipment-ordinal",
+      "round-time-plot-and-return",
+      "transport-arrival",
+      "phone-first-observation",
+      "charge-and-craft-timing",
+      "approved-play-timing",
+      "approved-play-timing-closeout",
+      "statusbar-direct-food",
+      "statusbar-direct-food-delivery",
+      "companion-meal",
+      "variable-settlement-bridge",
+      "variable-action-composition",
+      "photo-topic",
+      "route-rules",
+      "phone-sight",
+      "topic-stop",
+      "environment-meal",
+      "nullable-random-schedule",
+      "two-days-of-meals",
+      "five-day-meal-window",
+      "item-default-actions",
+      "sleep-resource-rate",
+      "variable-reply-tolerance",
+      "variable-reply-current-block",
+      "variable-reply-valid-operations",
+      "craft-on-site-materials",
+      "craft-confirmed-and-review-boundary",
+      "remove-unused-scene-markers",
+      "rule-contract-and-audio-projection",
+      "direct-plot-craft",
+      "health-history",
+      "disease-route-topic",
+      "disease-progression",
+      "health-cap-walk",
+      "craft-step-isolation",
+      "companion-care-and-loadout",
+      "craft-resume-and-mass",
+      "jump-body-forecast-and-rations",
+      "narrated-jump-meals",
+      "craft-finish-and-story-cues",
+      "gray-thread-health-terminal",
+      "jump-meal-timing-native-phone",
+      "legacy-mechanism-retirement",
+      "long-jump-march",
+      "march-and-health-prompt",
+      "route-report-consumption",
+      "history-retention",
+      "meal-march-window",
+      "craft-power-timing",
+      "card-isolation",
+      "terminal-confirmation",
+      "story-map-names",
+      "personal-food-stock",
+      "injury-location-aliases",
+      "item-use-count-priority",
+      "power-photo",
+      "elapsed-time",
+      "jump-supply",
+      "story-time-boundary",
+      "jump-stay",
+      "jump-emphasis",
+      "jump-merge",
+      "air-nine",
+      "survival-action-context",
+      "meal-portions"
     ],
-    "sourceSHA256": "b894225d0bbfe3c238ab51a29b09c19a76c47ec2810d2e38b8358240523c1f1f",
-    "kernelBusinessBodySHA256": "43521520e36562d80c005084b56fede91c318ae6976cdb2a89f49970bdf63850"
+    "sourceSHA256": "ee1e7ceb9b9862b125cfae6dfd173365ee03ea97a6803d7913af7229ea8521e1",
+    "kernelBusinessBodySHA256": "96e761d9b624c0c5f3baf77e9d4525e0f258d413ee39490cdb019097f6d16d60"
   }
 }

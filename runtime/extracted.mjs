@@ -1,3 +1,7 @@
+function photoKey(photo) {
+  return JSON.stringify([photo.照片ID, photo.画面描写, photo.拍摄地点, photo.拍摄时间]);
+}
+
 export function reduceDelivery(state,proof,verify){
 function 剧情通知输出仍在(){return verify()===true;}
 function 移动线号(派) {
@@ -41,4 +45,13 @@ function 应用剧情通知交付(顶层, t) {
   消费决战重围交付(顶层, t, all);
   return true;
 }
-const next=structuredClone(state);const t={聊天:proof.chatId,线:proof.timelineId,身份:proof.selectedEvents.map(e=>e.身份)};if(!应用剧情通知交付(next.顶层,t))throw Error("notification-batch-not-current");return next;}
+const next = structuredClone(state), derived = next.顶层?._派生;
+if (!verify() || 剧情通知现线(derived) !== proof.timelineId) throw Error("notification-batch-not-current");
+const photos = new Set(proof.selectedEvents.filter(e => e.类型 === '照片展示').map(e => e.身份));
+const identities = proof.selectedEvents.filter(e => e.类型 !== '照片展示').map(e => e.身份);
+if (identities.length && !应用剧情通知交付(next.顶层,{ 聊天:proof.chatId,线:proof.timelineId,身份:identities }))
+  throw Error("notification-batch-not-current");
+if (photos.size && Array.isArray(derived.照片展示待办))
+  derived.照片展示待办 = derived.照片展示待办.filter(photo => !photo || !photos.has('photo-display:' + photoKey(photo)));
+return next;
+}

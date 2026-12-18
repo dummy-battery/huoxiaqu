@@ -11,12 +11,12 @@ export function getTHGenerationLifecycle(host) {
   }
   const attempts = new Map(), subscribers = new Set();
   const bridge = Object.freeze({ version: 1,
-    begin({ generationId, getContext }) {
+    begin({ generationId, getContext, allowNativeGeneration = false }) {
       if (!validId(generationId) || typeof getContext !== 'function' || host.document !== page || attempts.has(generationId))
         throw Error('TH_GENERATION_ATTEMPT_UNPROVEN');
       const ctx = getContext(), chatId = ctx?.getCurrentChatId?.();
       if (!ctx || !Array.isArray(ctx.chat) || !ctx.chatMetadata || !chatId) throw Error('TH_GENERATION_CHAT_REQUIRED');
-      const attempt = Object.freeze({ generationId, page, chat: ctx.chat, metadata: ctx.chatMetadata, chatId });
+      const attempt = Object.freeze({ generationId, page, chat: ctx.chat, metadata: ctx.chatMetadata, chatId, allowNativeGeneration: allowNativeGeneration === true });
       attempts.set(generationId, attempt);
       let settled = false;
       return Object.freeze({ settle() {
@@ -47,8 +47,10 @@ export function createTHGenerationBackgrounds({ getPage, getContext, on, onFirst
     }));
     stops.push(stop(onFirst('js_generation_started', generationId => {
       if (disposed || !validId(generationId)) return;
+      const attempt = bridge.read(generationId);
+      if (attempt?.allowNativeGeneration) return;
       const ctx = getContext();
-      active.set(generationId, bridge.read(generationId) ?? Object.freeze({ generationId, page: getPage(), chat: ctx.chat, metadata: ctx.chatMetadata, chatId: ctx.getCurrentChatId() }));
+      active.set(generationId, attempt ?? Object.freeze({ generationId, page: getPage(), chat: ctx.chat, metadata: ctx.chatMetadata, chatId: ctx.getCurrentChatId() }));
       onStart?.(generationId);
     })));
     stops.push(stop(on('js_generation_ended', (_text, generationId) => { if (!disposed && validId(generationId)) active.delete(generationId); })));

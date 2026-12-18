@@ -1,5 +1,6 @@
 import { captureNativePromptScope } from './native-prompt-scope.js';
 import { readNativePromptRequestSource, isDeathReturnCardEnabled } from '../native-prewait.js';
+import { readNativePromptRequestSource as readNativePromptDispatch } from './entry.js';
 export { installNativePromptScopeForEntry } from './native-prompt-scope.js';
 import { describeRequest } from './algorithm.js';
 import { projectRequest } from './three-layer.js';
@@ -27,13 +28,26 @@ function setStatus(available, code) {
     if (!available) console.warn('[Death Return Prompt Order]', code);
 }
 
-export async function deathReturnPromptInterceptorV1(coreChat, contextSize, abort, type) {
+export function ownsAuthenticatedPromptProjection(coreChat, type) {
+    if (!enabled || !isDeathReturnCardEnabled() || globalThis[ownerKey] !== owner || globalThis[functionKey] !== deathReturnPromptInterceptorV1
+        || !['normal', 'regenerate', 'continue'].includes(type)) return false;
+    try {
+        const source = readNativePromptRequestSource(coreChat);
+        return source.kind === 'authenticated' && captureNativePromptScope(coreChat).authenticated === true;
+    } catch { return false; }
+}
+
+export async function deathReturnPromptInterceptorV1(coreChat, contextSize, abort, type, requestScope) {
     if (!enabled || !isDeathReturnCardEnabled() || globalThis[ownerKey] !== owner) return;
     if (!coreChat || (typeof coreChat !== 'object' && typeof coreChat !== 'function')) return;
-    if (processedRequests.get(coreChat) === requestEpoch) return;
-    processedRequests.set(coreChat, requestEpoch);
-    markRequestIntercepted(coreChat);
-    clearReorderMap('interceptor-start');
+    const dispatch = readNativePromptDispatch(coreChat);
+    if (dispatch.scope && dispatch.projectionOwner !== 'builtin') return;
+    requestScope ??= dispatch.scope;
+    const requestIdentity = requestScope ?? requestEpoch;
+    if (processedRequests.get(coreChat) === requestIdentity) return;
+    processedRequests.set(coreChat, requestIdentity);
+    markRequestIntercepted(coreChat, requestScope);
+    clearReorderMap('interceptor-start', requestScope);
     checkLifecycle?.();
     if (retired && readNativePromptRequestSource(coreChat).kind !== 'authenticated') return;
     const scope = captureNativePromptScope(coreChat);
@@ -106,7 +120,7 @@ export async function deathReturnPromptInterceptorV1(coreChat, contextSize, abor
         reject('host-context-error');
         return;
     }
-    if (!enabled || globalThis[ownerKey] !== owner || !scope.current() || globalThis.deathReturnPromptProviderV1 !== provider
+    if (!enabled || !isDeathReturnCardEnabled() || globalThis[ownerKey] !== owner || !scope.current() || globalThis.deathReturnPromptProviderV1 !== provider
         || currentChatId !== chatId
         || before !== JSON.stringify(describeRequest(coreChat))) {
         reject('provider-ownership-or-request-changed');
@@ -146,7 +160,7 @@ export async function deathReturnPromptInterceptorV1(coreChat, contextSize, abor
     const owned = new Map(result.ownership.map(value => [value.row, { ...value, renderedMes: value.row.mes }]));
     const generated = new Set(result.rows.filter(row => !owned.has(row)));
     coreChat.splice(0, coreChat.length, ...result.rows);
-    publishProjectionMap({ nativeRows, rows: result.rows, ownership: result.ownership });
+    publishProjectionMap({ nativeRows, rows: result.rows, ownership: result.ownership }, requestScope);
     applied.set(coreChat, { nativeRows, owned, generated });
     setStatus(true, 'request-projected');
     } catch { reject('native-prompt-interceptor-error'); }

@@ -67,6 +67,8 @@ export async function installFixedMVU({providerModule,runtimeWindow,rootWindow,d
  if(!runtimeWindow||!rootWindow||!rootWindow.document?.documentElement||!runtimeWindow.document)throw Error('ACTUAL_PARENT_FRAME_REQUIRED');
  if(dispatchOptions?.onFirst!==runtimeWindow.eventMakeFirst||dispatchOptions?.onLast!==runtimeWindow.eventMakeLast)throw Error('ACTUAL_ST_EVENT_REGISTRARS_REQUIRED');
  if(dispatchOptions?.getContext!==rootWindow.SillyTavern?.getContext)throw Error('ACTUAL_ST_CONTEXT_REQUIRED');
+ const currentOwner=()=>{try{return dispatchOptions.owner.alive()===true;}catch{return false;}};
+ if(!currentOwner())throw Error('MVU_RUNTIME_OWNER_RETIRED');
  const element=rootWindow.document.documentElement,document=runtimeWindow.document;
  const hostTable=element[hostKey];
  if(hostTable!=null&&!isRealWeakMap(hostTable))throw Error('FOREIGN_MVU_HOST_INSTALL_TABLE');
@@ -74,7 +76,7 @@ export async function installFixedMVU({providerModule,runtimeWindow,rootWindow,d
  if(installedDocuments.has(document)||realTableHas(hostTable,document)||registryRecordForDocument(hostRegistry,document))throw Error('PREVIOUS_MVU_HOST_UNLOAD_REQUIRED');
  if(rootWindow.Mvu!=null)throw Error('EXISTING_MVU_HOST_UNLOAD_REQUIRED');
  const bytes=await readVerified(new URL('./candidate/mvu-fixed.mjs',import.meta.url),candidateSha,candidateBytes),original=await readOriginalRollback();
- if(runtimeWindow.document!==document||rootWindow.document.documentElement!==element||runtimeWindow.parent!==rootWindow)throw Error('MVU_HOST_CHANGED_DURING_ASSET_READ');
+ if(!currentOwner()||runtimeWindow.document!==document||rootWindow.document.documentElement!==element||runtimeWindow.parent!==rootWindow)throw Error('MVU_HOST_CHANGED_DURING_ASSET_READ');
  const hostTableNow=element[hostKey];
  if(hostTableNow!=null&&!isRealWeakMap(hostTableNow))throw Error('FOREIGN_MVU_HOST_INSTALL_TABLE');
  const hostRegistryNow=getHostRegistry(element);pruneStaleHostRecords(hostRegistryNow,hostTableNow);
@@ -86,6 +88,8 @@ export async function installFixedMVU({providerModule,runtimeWindow,rootWindow,d
  if(priorMvuDescriptor&&!Object.hasOwn(priorMvuDescriptor,'value'))throw Error('FOREIGN_MVU_HOST_DESCRIPTOR');
  const sameMvuDescriptor=(a,b)=>!a&&!b||!!a&&!!b&&Object.hasOwn(a,'value')&&Object.hasOwn(b,'value')&&a.value===b.value&&a.writable===b.writable&&a.enumerable===b.enumerable&&a.configurable===b.configurable;
  let publishedMvuDescriptor=null;
+ const cleanup=new Set();
+ const onRetire=stop=>{if(current())cleanup.add(stop);else stop();};
  function releaseMvu(api){
   const owned=publishedMvuDescriptor;if(!owned||owned.value!==api)return false;
   if(!sameMvuDescriptor(Object.getOwnPropertyDescriptor(rootWindow,'Mvu'),owned)){publishedMvuDescriptor=null;return false;}
@@ -104,12 +108,18 @@ export async function installFixedMVU({providerModule,runtimeWindow,rootWindow,d
  const dispatch=actualProviderModule.installSTProviderDispatch(dispatchOptions);
  let alive=true,blobURL=null,raw,retireCode='MVU_OBSERVER_RETIRED',resolveRetired;
  const retired=new Promise(resolve=>{resolveRetired=resolve;}),nativeTokens=new WeakMap(),scheduledTokens=new WeakMap(),variableTails=new WeakMap(),manualOperations=new WeakSet();
- const instance={document,claimed:false,registration:null,bridge:null,current:()=>alive&&instances.get(element)===instance&&element[activeKey]===instance.registration&&runtimeWindow.document===document&&rootWindow.document.documentElement===element&&runtimeWindow.parent===rootWindow,retire:null};
+ const instance={document,claimed:false,registration:null,bridge:null,current:()=>alive&&currentOwner()&&instances.get(element)===instance&&element[activeKey]===instance.registration&&runtimeWindow.document===document&&rootWindow.document.documentElement===element&&runtimeWindow.parent===rootWindow,retire:null};
  const lifecycle=createFixedMVULifecycle(current,retired);
- function retire(){if(!alive)return;alive=false;releaseMvu(publishedMvuDescriptor?.value);resolveRetired(Object.freeze({ok:false,code:retireCode}));try{try{lifecycle.dispose();}finally{dispatch.dispose();}}finally{if(element[activeKey]===instance.registration)delete element[activeKey];if(instances.get(element)===instance)instances.delete(element);if(blobURL){claims.delete(blobURL);URL.revokeObjectURL(blobURL);}}}
+ function retire(){if(!alive)return;alive=false;for(const stop of cleanup)try{stop();}catch{}cleanup.clear();releaseMvu(publishedMvuDescriptor?.value);resolveRetired(Object.freeze({ok:false,code:retireCode}));try{try{lifecycle.dispose();}finally{dispatch.dispose();}}finally{if(element[activeKey]===instance.registration)delete element[activeKey];if(instances.get(element)===instance)instances.delete(element);if(blobURL){claims.delete(blobURL);URL.revokeObjectURL(blobURL);}}}
  function fail(error){retireCode='MVU_OBSERVATION_FAILED:'+String(error?.message||error);try{retire();}catch{}}
  function current(){if(!alive)return false;if(instance.current())return true;retireCode='MVU_RUNTIME_INSTANCE_STALE';try{retire();}catch{}return false;}
  instance.retire=retire;
+ const ctx=dispatchOptions.getContext(),bus=ctx.eventSource,changed=ctx.eventTypes?.CHAT_CHANGED;
+ if(changed&&bus?.on&&bus?.removeListener){
+   const check=()=>{if(!currentOwner())retire();};
+   bus.on(changed,check);
+   cleanup.add(()=>bus.removeListener(changed,check));
+ }
  let pendingParseRecovery=null,rejectedInputOperation=null;
  const rejectedInputOperations=new WeakMap();
  const retainInputFailure=(operation,error)=>{
@@ -144,16 +154,17 @@ export async function installFixedMVU({providerModule,runtimeWindow,rootWindow,d
  instance.registration=registration;registrations.set(registration,instance);instances.set(element,instance);element[activeKey]=registration;
  try{raw=dispatch.bindMVURuntime(originalSha,{runtimeRegistration:registration});}catch(error){retire();throw error;}
  const call=(method,...args)=>{if(!current())throw Error(retireCode);try{return raw[method](...args);}catch(error){fail(error);throw error;}};
- const bridge={fail:observedFailure,publishMvu,releaseMvu,lifecycleCurrent:current,subscribeLifecycle:lifecycle.subscribe,
+ const useNativeParse=()=>current()&&!dispatchOptions.getContext().chatMetadata?.deathReturnLedger;
+ const bridge={onRetire,useNativeParse,fail:observedFailure,publishMvu,releaseMvu,lifecycleCurrent:current,subscribeLifecycle:lifecycle.subscribe,
   beginModuleAttempt(id,marker){if(!current())throw Error(retireCode);const result=raw.beginModuleAttempt(id,marker),job=authority.facade.readScheduled(latestScheduled);if(job?.stage==='running'&&job.index===dispatchOptions.getContext().chat.length-1&&job.operations.length===0)moduleAttemptSchedules.set(id,latestScheduled);return result;},
   sealModuleAttemptResult(id,text){if(!current())throw Error(retireCode);try{return raw.sealModuleAttemptResult(id,text);}catch(error){const scheduled=moduleAttemptSchedules.get(id),job=scheduled?authority.facade.readScheduled(scheduled):null;if(job?.stage==='running'&&job.operations.length===0&&error!==null&&['object','function'].includes(typeof error))moduleAttemptFailures.set(error,scheduled);throw error;}},
   endModuleAttempt(id){moduleAttemptSchedules.delete(id);return raw.endModuleAttempt(id);},
   async prepareModuleParse(index,extra){if(!current())throw Error(retireCode);return await raw.prepareModuleParse(index,extra);},
-  schedule:index=>call('schedule',index),
+  schedule:index=>{if(!useNativeParse())call('schedule',index);},
   deferScheduled(capability,promise){if(!current())throw Error(retireCode);return authority.deferScheduled(capability,promise);},
   startScheduled(index){if(!current())throw Error(retireCode);const ticket=call('startScheduled',index);if(!ticket)return null;const capability=authority.startScheduled(index);latestScheduled=capability;scheduledTokens.set(capability,ticket);return capability;},
   trackScheduled(capability,promise){if(!current())return;const ticket=scheduledTokens.get(capability);if(!ticket)throw Error('MVU_SCHEDULE_CAPABILITY_MISMATCH');const lifetime=authority.trackScheduled(capability,promise);call('trackScheduled',ticket,lifetime,capability);},
-  async prepareManualReroll(index){if(pendingParseRecovery)await pendingParseRecovery;if(!current())throw Error(retireCode);return await raw.prepareManualReroll(index);},
+  async prepareManualReroll(index){if(useNativeParse())return null;if(pendingParseRecovery)await pendingParseRecovery;if(!current())throw Error(retireCode);return await raw.prepareManualReroll(index);},
   async finishManualReroll(ticket){if(!current())throw Error(retireCode);return await raw.finishManualReroll(ticket);},
   async abortManualReroll(ticket,error){return await raw.abortManualReroll(ticket,error);},
   open(index,scheduled,manual){if(!current())throw Error(retireCode);const capability=authority.open(index,scheduled);raw.bindManualOperation(manual,capability);if(manual!=null)manualOperations.add(capability);return capability;},

@@ -1,16 +1,13 @@
-import {canonical, clone, LEDGER_KEY, ID_KEY, ledgerDigest} from './ledger.mjs';
+import {canonical, clone, digest, LEDGER_KEY, ID_KEY, ledgerDigest} from './ledger.mjs';
 
-// Only a confirmed genesis arms this closure. The caller receives no ticket,
-// creator callback, signing identity, or permission to adopt arbitrary messages.
+// Open from the committed checkpoint even when another opening floor has a stale state.
 export function createOpeningMessageLifecycle({host,element,getContext,owner,render}) {
  let ticket=null;
  const requireScope=t=>{
-  const c=getContext(),r=t.registration;
+  const c=getContext();
   if(!owner.alive()||host.document.documentElement!==element||host.document!==t.page
    ||c.chat!==t.chat||c.chatMetadata!==t.metadata||c.getCurrentChatId()!==t.chatId
-   ||canonical([c.chatId,c.groupId??null,c.characterId??null,c.characters?.[c.characterId]?.avatar??null])!==t.target
-   ||element.__deathReturnFixedMVUObservation!==r||r?.current?.()!==true
-   ||r.frame.document!==t.runtimeDocument||r.frame.parent!==host)
+   ||canonical([c.chatId??c.getCurrentChatId?.()??null,c.groupId??null,c.characterId??null,c.characters?.[c.characterId]?.avatar??null])!==t.target)
     throw Error('opening-message-owner-or-document-changed');
   return c;
  };
@@ -22,39 +19,24 @@ export function createOpeningMessageLifecycle({host,element,getContext,owner,ren
    throw Error('opening-message-genesis-preimage-changed');
   return c;
  };
- function prepare(state){
-   const c=getContext(),l=c.chatMetadata[LEDGER_KEY],r=element.__deathReturnFixedMVUObservation;
-   if(!l||l.genesis?.kind!=='new-opening-confirmation'||l.pendingNarrative
-    
-    ||c.chat.length<1||c.chat.length>2||c.chat.some(m=>m.is_user)
-    ||l.records.length!==c.chat.length||l.records.some(x=>x.kind!=='checkpoint')
-    ||state?.顶层?.开局配置?.是否已开始!==true||!r)
-     throw Error('opening-message-confirmed-genesis-required');
-   const capability=Object.freeze({kind:'private-confirmed-opening-message'});
-   const prepared={capability,page:host.document,registration:r,runtimeDocument:r.document,chat:c.chat,metadata:c.chatMetadata,
-    chatId:c.getCurrentChatId(),target:canonical([c.chatId,c.groupId??null,c.characterId??null,c.characters?.[c.characterId]?.avatar??null]),
-    ledger:l,revision:l.revision,digest:l.receipt?.digest,genesis:l.genesis.eventId,index:c.chat.length,
-    state:canonical(state),prefix:prefix(c.chat),phase:'armed'};
+ function prepare(body){
+   const c=getContext(),l=c.chatMetadata[LEDGER_KEY],tail=c.chat.at(-1);
+   const message=tail?.extra?.开局开场白===true&&tail.mes===body?tail:null;
+   const index=c.chat.length-(message?1:0);
+   const prepared={page:host.document,chat:c.chat,metadata:c.chatMetadata,
+    chatId:c.getCurrentChatId(),target:canonical([c.chatId??c.getCurrentChatId?.()??null,c.groupId??null,c.characterId??null,c.characters?.[c.characterId]?.avatar??null]),
+    ledger:l,revision:l?.revision,digest:l?.receipt?.digest,genesis:l?.genesis?.eventId,index,
+    prefix:prefix(c.chat.slice(0,index)),phase:message?.extra?.[ID_KEY]?'confirmed':message?'pending':'armed',
+    ...(message?{message,body}:{}),rendered:false};
    requireScope(prepared);return prepared;
  }
  return Object.freeze({
   reset(){ticket=null;},
-  arm(state){ticket=prepare(state);},
   async send({body,state}={}){
+   if(typeof body!=='string'||!body.length)return {ok:false,status:'not-submitted',reason:'opening-message-empty'};
    if(!ticket){
-    let pending;
-    try{
-     if(typeof body!=='string'||!body.trim()||state?.顶层?.开局配置?.是否已开始!==true
-      ||state.顶层?._派生?.开局初始化结果?.成功!==true)throw Error('opening-message-resume-state-unproven');
-     pending=prepare(state);
-     const c=preimage(pending),l=c.chatMetadata[LEDGER_KEY];
-     if(c.chat.some(m=>m.extra?.开局开场白===true||m.is_user))throw Error('opening-message-resume-prefix-unproven');
-     ticket=pending;
-     pending.phase='armed';
-    }catch(error){
-     if(ticket===pending)ticket=null;
-     return {ok:false,status:'not-submitted',reason:String(error.message)};
-    }
+    try{ticket=prepare(body);}
+    catch(error){return {ok:false,status:'not-submitted',reason:String(error.message)};}
    }
    const t=ticket;
    // A native reprocess may have confirmed this already-visible message.
@@ -71,21 +53,24 @@ export function createOpeningMessageLifecycle({host,element,getContext,owner,ren
    }catch{}
    if(!t||!['armed','pending'].includes(t.phase))return {ok:false,status:t?.message?'unknown':'not-submitted',bodyPublished:!!t?.message,rendered:t?.rendered===true,...(t?.message?{index:t.index}:{}),reason:'opening-message-ticket-unavailable',noRetry:!!t?.message};
    try{
-    const c=preimage(t);
-    if(typeof body!=='string'||!body.trim()||c.chat.length!==t.index+(t.message?1:0)
+    const c=requireScope(t);
+    if(typeof body!=='string'||!body.length||c.chat.length!==t.index+(t.message?1:0)
      ||t.message&&(c.chat[t.index]!==t.message||t.message.mes!==t.body||body!==t.body))throw Error('opening-message-input-unproven');
-    if(typeof c.name2!=='string')throw Error('opening-message-character-name-unproven');
-    // Read the initialized state now: a long model request must not restore its old snapshot.
-    const source=c.chat[t.index-1],live=source?.variables?.[source.swipe_id??0]?.stat_data;
-    const data=clone(live??state);
-    if(data?.顶层?.开局配置?.是否已开始!==true)throw Error('opening-message-current-state-unproven');
-    t.state=canonical(data);t.revision=t.ledger.revision;t.digest=t.ledger.receipt?.digest;
+    let data={};
+    try{
+     const states=c.chat.slice(0,t.index).reverse().map(m=>m.variables?.[m.swipe_id??0]?.stat_data);
+     const committed=t.ledger?.currentState?.stateRevision;
+     const live=states.find(value=>value&&committed&&'sha256:'+digest(canonical(value))===committed)
+      ??states.find(value=>value?.顶层?.开局配置?.是否已开始===true)??state??{};
+     data=clone(live);
+    }catch{ /* Variable recovery must not discard the received opening text. */ }
+    t.state=canonical(data);t.revision=t.ledger?.revision;t.digest=t.ledger?.receipt?.digest;
     if(!t.message){
      t.phase='creation-submitted';t.body=body;
-     c.chat.push({name:c.name2,is_user:false,is_system:false,mes:body,swipe_id:0,swipes:[body],variables:[{stat_data:clone(data)}],extra:{开局开场白:true}});
+     c.chat.push({name:String(c.name2??''),is_user:false,is_system:false,mes:body,swipe_id:0,swipes:[body],variables:[{stat_data:clone(data)}],extra:{开局开场白:true}});
      t.message=c.chat[t.index];
     }
-    const now=preimage(t),message=t.message;
+    const now=requireScope(t),message=t.message;
     if(now.chat.length!==t.index+1||now.chat[t.index]!==message||message.is_user||message.is_system
      ||message.mes!==body||message.extra?.[ID_KEY]||message.extra?.开局开场白!==true)
      throw Error('opening-message-created-tail-unproven');
@@ -99,6 +84,7 @@ export function createOpeningMessageLifecycle({host,element,getContext,owner,ren
     // Text publication is independent of variable/ledger persistence confirmation.
     // Keep the native message visible even when the owner SAVE remains unknown.
     if(t.rendered!==true)try{render(message);t.rendered=true;}catch{}
+    preimage(t);
     const openingTicket=t.openingTicket??owner.reserveOpeningBirth({index:t.index,ledger:t.ledger,genesis:t.genesis,digest:t.digest,
      revision:t.revision,chat:t.chat,metadata:t.metadata,chatId:t.chatId});
     if(!openingTicket)throw Error('opening-message-birth-unreserved');

@@ -1,6 +1,12 @@
 import {syncNativeHost} from './modules/sol-save/cold-candidate/native-chat-codec.mjs';
 import {createProductionLedger} from './modules/sol-ledger/production-adapter.mjs';
-import {restoreScheduleFromArchive} from './modules/sol-bugs/random-candidate/transaction-participant.mjs';
+import { 原生回归路径 } from '../native-opening-tail.mjs';
+import { digest } from './modules/sol-ledger/ledger.mjs';
+import { gameTime, seconds, randomSecond, validPlan } from './modules/sol-bugs/random-candidate/random-scheduler.mjs';
+import { CHECKPOINT_CAPACITY, checkpointQueue, retainReturnedCheckpointNumbers, isLongJumpSpan } from './modules/sol-ledger/checkpoint-queue.mjs';
+import {matchReturnContextFloors, rememberLegacyCheckpointFloor, selectLegacyReturnVisibilityWindow} from './modules/sol-ledger/return-visibility.mjs';
+const 联合入口有效 = globalThis.window?.[Symbol.for('huoxiaqu.runtime-frame-current.v1')];
+if (联合入口有效 && !联合入口有效()) throw Error('CARD_RUNTIME_RETIRED');
 // runtime/entry.mjs is an ES module and does not inherit Tavern Helper's bare
 // getContext binding. Resolve the same host API lazily through the top window.
 const getContext = () => window.top.SillyTavern.getContext();
@@ -69,7 +75,21 @@ function 登记退场(函数) { try { if (typeof 函数 === 'function') 退场�
 function 候选表() { try { const 书 = 热重载书; let 表 = 书[热重载键名 + '__候选']; if (!Array.isArray(表)) 表 = 书[热重载键名 + '__候选'] = []; return 表; } catch (e) { return []; } }
 // 在任判定（fail-closed）：自己是候选表里最后一个「未销毁」的候选才算在任；查不到自己 → 不在任。
 // 已销毁的实例永不复位（其 pagehide 之后恒为 false，迟到心跳/异步续体同样拿不到资格）。
+const 本卡仍在前台 = (() => {
+  const 上下文 = () => window.top?.SillyTavern?.getContext?.();
+  const 初始 = 上下文();
+  const 编号 = 初始?.characterId, 头像 = 初始?.characters?.[编号]?.avatar, 群组 = 初始?.groupId ?? null;
+  return () => {
+    try {
+      const 当前 = 上下文();
+      if (!当前 || (当前.groupId ?? null) !== 群组) return false;
+      return 头像 ? 当前.characters?.[当前.characterId]?.avatar === 头像 : 当前.characterId === 编号;
+    } catch { return false; }
+  };
+})();
 function 脚本在任() {
+  if (联合入口有效 && !联合入口有效()) return false;
+  if (!本卡仍在前台()) return false;
   if (本脚本已销毁) return false;
   try {
     const 表 = 候选表();
@@ -123,7 +143,7 @@ const 时间可解析 = 值 => {
   return d.getUTCFullYear() === 年 && d.getUTCMonth() === 月 - 1 && d.getUTCDate() === 日 && Number.isFinite(Date.parse(值));
 };
 const 合法档号 = 值 => { const n = 合法线号(值); return n != null && n > 0 ? n : null; };
-const 合法下标 = 值 => { if (值 === undefined) return 0; const n = 合法线号(值); return n != null && n <= 2 ? n : null; };
+const 合法下标 = 值 => { if (值 === undefined) return 0; const n = 合法线号(值); return n != null && n < CHECKPOINT_CAPACITY ? n : null; };
 const 普通对象 = 值 => !!值 && typeof 值 === 'object' && !Array.isArray(值);
 function 有效恢复快照(快照, 时间) {
   return 普通对象(快照) && ['顶层', '主角', '角色', '敌人'].every(k => 普通对象(快照[k]))
@@ -424,20 +444,23 @@ async function 检查点事务原入口(变量, 数据, 选项 = {}) {
   if (选项.长休 && 回.连续死亡窗口截止时间) {
     const 激活 = 合法下标(回.当前激活存档下标);
     for (let i = 0; i < 激活; i++) if (队[i]?.存档楼层号 != null) delete 待槽.快照['档' + 队[i].存档楼层号];
-    队 = [队[激活] || null, 队[激活 + 1] || null, 队[激活 + 2] || null];
+    队 = 队.slice(激活);
     回.连续死亡窗口截止时间 = null;
   }
   if (!选项.随机档) {
   }
   const 快 = _.cloneDeep(选项.随机档 ? 存档数据 : 待数据);
   待槽.快照[档键] = 快;
+  if (!死亡Ledger上下文()?.chatMetadata?.deathReturnLedger) rememberLegacyCheckpointFloor(待槽, 档键, 目标.楼);
   待槽.计数 = 档号;
   const 摘要 = typeof 提取场景摘要 === 'function' ? 提取场景摘要(档顶, 存档数据.主角 || {}) : '';
-  回.检查点队列 = [{ 检查点时间: 档顶.时间 || '', 存档楼层号: 档号,
-    剧情阶段标记: 档顶._派生?.剧情阶段 || '', 地点: 档顶.地点 || '', 场景摘要: 摘要, 备注: 选项.静默 ? '初始档' : '' }, 队[0] || null, 队[1] || null];
+  回.检查点队列 = checkpointQueue([{ 检查点时间: 档顶.时间 || '', 存档楼层号: 档号,
+    剧情阶段标记: 档顶._派生?.剧情阶段 || '', 地点: 档顶.地点 || '', 场景摘要: 摘要, 备注: 选项.静默 ? '初始档' : '' }, ...队]);
+  retainReturnedCheckpointNumbers(回);
   回.最后写入检查点时间 = 档顶.时间 || '';
   回.当前激活存档下标 = 0;
-  if (队[2]?.存档楼层号 != null) delete 待槽.快照['档' + 队[2].存档楼层号];
+  const 淘汰 = 队[CHECKPOINT_CAPACITY - 1];
+  if (淘汰?.存档楼层号 != null) delete 待槽.快照['档' + 淘汰.存档楼层号];
   待槽.死亡次数 = Number(待数据.主角?.死亡次数) || 0;
   待槽.连续死亡窗口截止时间 = 回.连续死亡窗口截止时间 || null;
   待槽.当前激活存档下标 = 0;
@@ -504,7 +527,7 @@ async function 检查点事务原入口(变量, 数据, 选项 = {}) {
     }
     let 通知已受理 = false;
     try {
-      if (!选项.静默 && 提交仍有效()) {
+      if (!选项.随机档 && !选项.静默 && 提交仍有效()) {
         通知已受理 = await 通知认证存档批次(数据, 目标, 账本签收, 提交仍有效);
       }
     } catch (e) { console.warn('[检查点] 已提交，手机通知失败：' + String(e?.message || e)); }
@@ -541,6 +564,156 @@ async function 通知认证存档批次(数据, 目标, 签收, 仍有效) {
   return 全部受理;
 }
 
+async function 原生随机存档批(变量, 数据, 选项 = {}) {
+  const ctx = 死亡Ledger上下文(), 目标 = 选项.目标 ?? 检查点捕获(变量);
+  const 失败 = code => ({ ok: false, code, commits: [] });
+  const 起点 = 选项.baseTime, 终点 = 选项.endTime, 前态 = 选项.baseState;
+  const 系统 = 数据?.顶层?.死亡回归系统, 前系统 = 前态?.顶层?.死亡回归系统;
+  const 槽 = 目标?.槽, 锁 = 检查点兼容锁();
+  const 当前 = () => 脚本在任() && 目标?.仍有效() && 选项.来源在任?.() !== false
+    && 原生回归路径(死亡Ledger上下文(), window.top.document);
+  if (!当前() || 目标.值 !== 变量 || 变量.stat_data !== 数据 || 起点 !== 前态?.顶层?.时间 || 终点 !== 数据?.顶层?.时间)
+    return 失败('NATIVE_CHECKPOINT_SOURCE_CHANGED');
+  const start = seconds(起点), end = seconds(终点);
+  if (start === null || end === null || end < start || !系统 || !前系统 || !Number.isSafeInteger(槽?.计数))
+    return 失败('NATIVE_CHECKPOINT_INTERVAL_INVALID');
+  if (锁.has(目标.chat) || 槽.随机排期?.pending) return 失败('NATIVE_CHECKPOINT_PENDING');
+  const 在决战 = 状态 => 状态?.顶层?.童话事件?.阶段 === '决战' || 状态?.顶层?.童话事件?.绝望童话事件?.阶段 === '决战';
+  const 可存 = (状态, 时刻) => 有效恢复快照(状态, 时刻) && Number(状态.主角.健康) > 0 && !在决战(状态);
+  const 长跳 = isLongJumpSpan(起点, 终点) && 可存(前态, 起点) && 可存(数据, 终点);
+  const 已归档 = new Set((前系统.检查点队列 || []).filter(Boolean).map(cp => cp.存档楼层号));
+  if ((系统.检查点队列 || []).some(cp => cp && !已归档.has(cp.存档楼层号) && cp.检查点时间 === 终点
+      && 槽.快照['档' + cp.存档楼层号]?.顶层?.时间 === 终点)) return { ok: true, code: 'NATIVE_CHECKPOINT_ALREADY_SAVED', commits: [] };
+  const 新排期 = 时刻 => {
+    const delaySeconds = randomSecond();
+    return { version: 1, id: 'schedule:' + crypto.randomUUID(), baseTime: 时刻,
+      targetTime: gameTime(seconds(时刻) + delaySeconds), delaySeconds };
+  };
+  const 可用排期 = p => validPlan(p) && p.baseTime <= 起点;
+  const 最近档时 = 前系统.检查点队列?.find(cp => cp && seconds(cp.检查点时间) !== null && cp.检查点时间 <= 起点)?.检查点时间;
+  let 排期 = [前系统.随机排期, 系统.随机排期, 槽.随机排期?.current].find(可用排期) ?? 新排期(最近档时 || 起点);
+  if (seconds(排期.targetTime) > end && !长跳) {
+    if (!validPlan(系统.随机排期) || !validPlan(槽.随机排期?.current)) {
+      const journal = { version: 1, current: 排期, pending: null, duelDeferred: false };
+      const receipt = await 写卡保存确认({ 取上下文: 死亡Ledger上下文, 根窗口: 检查点根窗口(), 仍有效: 当前,
+        准备(records) {
+          records[0].chat_metadata.死亡回归存档.随机排期 = journal;
+          records[目标.楼号 + 1].variables[目标.页].stat_data.顶层.死亡回归系统.随机排期 = 排期;
+        },
+        提交() { 槽.随机排期 = _.cloneDeep(journal); 系统.随机排期 = _.cloneDeep(排期); } });
+      if (!receipt.confirmed) return 失败('NATIVE_CHECKPOINT_PLAN_UNCONFIRMED');
+    }
+    return { ok: true, code: 'NATIVE_CHECKPOINT_NOT_DUE', commits: [] };
+  }
+  const 旧排期 = 排期;
+  const 源文摘要 = digest(String(目标.楼.mes || '').replace(/<UpdateVariable\b[^>]*>[\s\S]*?<\/UpdateVariable>/giu, '').trim());
+  const 旧批 = 目标.楼.extra?.huoxiaquNativeSave?.[目标.页];
+  const 同一轮 = 旧批?.源文摘要 === 源文摘要 && 旧批.开始 === 起点 && 旧批.结束 === 终点 && 旧批.期号 === 旧排期.id;
+  const 初态 = JSON.stringify([变量, 槽]);
+  const 档 = [];
+  const 令牌 = {};
+  锁.set(目标.chat, 令牌);
+  try {
+    if (在决战(数据)) return { ok: true, code: 'NATIVE_CHECKPOINT_DUEL', commits: [] };
+    const randomPoints = [];
+    let 时刻 = 槽.随机排期?.duelDeferred === true || 在决战(前态) ? 终点 : gameTime(Math.max(start, seconds(排期.targetTime)));
+    while (seconds(时刻) <= end) {
+      const 上次排期 = 同一轮 ? 旧批.排期点?.find(point => point.时间 === 时刻)?.排期 : null;
+      const 之后 = validPlan(上次排期) && 上次排期.baseTime === 时刻 ? 上次排期 : 新排期(时刻);
+      randomPoints.push({ 时间: 时刻, 排期: 之后 });
+      排期 = 之后;
+      时刻 = 排期.targetTime;
+    }
+    if (长跳) 档.push({ 时间: 起点, 状态: 前态, 排期: 旧排期, 跳跃: 'start' });
+    const 候选 = 长跳 ? randomPoints.filter(x => x.时间 > 起点 && x.时间 < 终点).slice(-2) : randomPoints;
+    for (const point of 候选) {
+      if (!当前()) return 失败('NATIVE_CHECKPOINT_SOURCE_CHANGED');
+      if (point.时间 === 终点 && !可存(数据, 终点)) break;
+      const sampled = point.时间 === 起点 ? { ok: true, state: 前态 } : point.时间 === 终点 && 可存(数据, 终点)
+        ? { ok: true, state: 数据 } : await 选项.sample(point.时间, { prefixOnly: 长跳 });
+      if (sampled?.deathAtOrBeforeTarget) break;
+      if (sampled?.ok && 可存(sampled.state, point.时间)) 档.push({ ...point, 状态: sampled.state, 跳跃: 长跳 ? 'middle' : null });
+      else if (!长跳) {
+        if (!可存(数据, 终点)) return 失败(sampled?.code ?? 'NATIVE_CHECKPOINT_SAMPLE_UNAVAILABLE');
+        const 续期 = 同一轮 && 旧批.排期点?.find(p => p.时间 === 终点)?.排期;
+        const 实点 = { 时间: 终点, 排期: validPlan(续期) ? 续期 : 新排期(终点) };
+        randomPoints.splice(randomPoints.indexOf(point), randomPoints.length, 实点);
+        档.push({ ...实点, 状态: 数据, 跳跃: null });
+        break;
+      }
+    }
+    if (长跳) 档.push({ 时间: 终点, 状态: 数据, 排期, 跳跃: 'end' });
+    if (!档.length) return { ok: true, code: 'NATIVE_CHECKPOINT_NO_SAMPLE', commits: [] };
+    if (!当前() || JSON.stringify([变量, 槽]) !== 初态) return 失败('NATIVE_CHECKPOINT_SOURCE_CHANGED');
+
+    const 等待变量 = _.cloneDeep(变量), 等待槽 = _.cloneDeep(槽);
+    const 开始以前 = 目标.chat.slice(0, 目标.楼号).findLast(row => !row.is_user && !row.is_system
+      && !row.extra?.回归存档点 && row.variables?.[row.swipe_id ?? 0]?.stat_data?.顶层?.时间 === 起点);
+    const 归档系统 = 等待变量.stat_data.顶层.死亡回归系统;
+    if (数据.主角?.生命状态 === '存活' && 归档系统.连续死亡窗口截止时间 && 归档系统.连续死亡窗口截止时间 < 终点) {
+      归档系统.检查点队列 = checkpointQueue(归档系统.检查点队列.slice(合法下标(归档系统.当前激活存档下标) ?? 0));
+      归档系统.连续死亡窗口截止时间 = null;
+    }
+    let 队列 = (归档系统.检查点队列 || []).filter(Boolean);
+    const 提交 = [];
+    for (const point of 档) {
+      const 同时 = 队列.find(cp => cp.检查点时间 === point.时间);
+      const 同批号 = 同一轮 ? 旧批.档位?.find(cp => cp.time === point.时间)?.archiveId : null;
+      const 已有号 = 同批号 && 等待槽.快照['档' + 同批号]?.顶层?.时间 === point.时间 ? 同批号 : null;
+      const 重用旧起点 = 同时 && point.跳跃 === 'start' && _.isEqual(等待槽.快照['档' + 同时.存档楼层号], point.状态);
+      const 编号 = 已有号 ?? (重用旧起点 ? 同时.存档楼层号 : ++等待槽.计数), 键 = '档' + 编号;
+      if (!Number.isSafeInteger(编号) || (!已有号 && !重用旧起点 && Object.hasOwn(等待槽.快照, 键))) return 失败('NATIVE_CHECKPOINT_NUMBER_CONFLICT');
+      const 快照 = _.cloneDeep(point.状态), 顶 = 快照.顶层;
+      顶.死亡回归系统.随机排期 = _.cloneDeep(point.排期);
+      if (!重用旧起点) 等待槽.快照[键] = 快照;
+      if (point.跳跃 === 'middle') (等待槽.长跳样本 ??= {})[键] = { 开始: 起点, 恢复: point.时间 };
+      const 结束楼 = point.时间 === 终点 ? 目标.楼 : 开始以前;
+      if (结束楼 && !重用旧起点) rememberLegacyCheckpointFloor(等待槽, 键, 结束楼);
+      const 记录 = { 检查点时间: point.时间, 存档楼层号: 编号, 剧情阶段标记: 顶._派生?.剧情阶段 || '', 地点: 顶.地点 || '',
+        场景摘要: 提取场景摘要(顶, 快照.主角), 备注: 重用旧起点 ? 同时.备注 : '' };
+      队列 = [记录, ...队列.filter(cp => cp.检查点时间 !== point.时间)].slice(0, CHECKPOINT_CAPACITY);
+      提交.push({ time: point.时间, archiveId: 编号, role: point.跳跃 });
+    }
+    归档系统.检查点队列 = checkpointQueue(队列);
+    归档系统.最后写入检查点时间 = 档.at(-1).时间;
+    归档系统.当前激活存档下标 = 0;
+    归档系统.随机排期 = _.cloneDeep(档.at(-1).排期);
+    retainReturnedCheckpointNumbers(归档系统);
+    Object.assign(等待槽, { 死亡次数: Number(数据.主角.死亡次数) || 0, 连续死亡窗口截止时间: 归档系统.连续死亡窗口截止时间 || null,
+      当前激活存档下标: 0, 随机排期: { version: 1, current: _.cloneDeep(归档系统.随机排期), pending: null, duelDeferred: false } });
+    const 保留 = new Set((归档系统.检查点队列 || []).filter(Boolean).map(cp => '档' + cp.存档楼层号));
+    for (const row of [开始以前, 目标.楼]) {
+      for (const page of row?.variables || []) {
+        for (const cp of page?.stat_data?.顶层?.死亡回归系统?.检查点队列 || []) if (cp) 保留.add('档' + cp.存档楼层号);
+      }
+    }
+    for (const archive of ctx.chatMetadata.deathReturnLedger?.archives || []) if (archive.stateRef?.key) 保留.add(archive.stateRef.key);
+    for (const 键 of Object.keys(等待槽.快照)) {
+      if (保留.has(键)) continue;
+      delete 等待槽.快照[键];
+      if (等待槽.提示来源) delete 等待槽.提示来源[键];
+      if (等待槽.长跳样本) delete 等待槽.长跳样本[键];
+    }
+    const receipt = await 写卡保存确认({ 取上下文: 死亡Ledger上下文, 根窗口: 检查点根窗口(), 仍有效: 当前,
+      准备(records) {
+        records[0].chat_metadata.死亡回归存档 = 等待槽;
+        const 楼 = records[目标.楼号 + 1];
+        楼.variables[目标.页] = 等待变量;
+        ((楼.extra ??= {}).huoxiaquNativeSave ??= {})[目标.页] = { 源文摘要, 开始: 起点, 结束: 终点, 期号: 旧排期.id,
+          排期点: randomPoints, 档位: 提交 };
+      },
+      提交(records) {
+        const 楼 = records[目标.楼号 + 1];
+        检查点同步叶(槽, records[0].chat_metadata.死亡回归存档);
+        检查点同步叶(变量, 楼.variables[目标.页]);
+        目标.楼.extra = 检查点同步叶(目标.楼.extra ?? {}, 楼.extra);
+      } });
+    return receipt.confirmed ? { ok: true, confirmed: true, layer: receipt.layer, code: 'NATIVE_CHECKPOINT_SAVED', commits: 提交 }
+      : { ...失败('NATIVE_CHECKPOINT_SAVE_UNCONFIRMED'), reason: receipt.reason };
+  } finally { if (锁.get(目标.chat) === 令牌) 锁.delete(目标.chat); }
+}
+
+
 async function 随机目标批事务原入口(变量, 数据, 证书, 选项 = {}) {
   const 目标=检查点捕获(变量), 拒=原因=>({ok:false,confirmed:false,reason:原因});
   if(!目标||!目标.仍有效()||选项.来源在任?.()===false||!证书?.ok||!证书.scheduleBatch||!证书.samples?.length)return 拒('scheduled-native-target-unproven');
@@ -566,10 +739,6 @@ async function 随机目标批事务原入口(变量, 数据, 证书, 选项 = {
       }});
     if(!果.confirmed||!提交了){死亡Ledger.noteCheckpointSaveFailure?.();return 拒(果.reason||'scheduled-native-save-unconfirmed');}
     const 接=await 死亡Ledger.acceptCheckpoint(果);if(!接.ok)return {...接,actualCommitted:true};
-    if(目标.仍有效()&&选项.来源在任?.()!==false){
-      try { await 通知认证存档批次(数据, 目标, 接, () => 目标.仍有效() && 选项.来源在任?.() !== false); }
-      catch (e) { console.warn('[检查点] 已提交，手机通知失败：' + String(e?.message || e)); }
-    }
     return {...接,confirmed:true,layer:'server-readback',archiveIds:准备结果.archiveIds};
   }catch(e){return 拒(e.message);}
   finally{死亡Ledger.cancelCheckpoint();if(锁.get(目标.chat)===令)锁.delete(目标.chat);}
@@ -719,7 +888,7 @@ function 应用快照恢复(数据, 快照) {
   // 恢复前先取**当前数据**里的手机待提交账本（快照里的旧账本一律不复活）
   const 当前待提交 = 持久手机账本(当前顶层._派生 && 当前顶层._派生.手机账本待提交);
   // 保留项（当前值）：求生指北 / 废土日志 / 精神 / 死亡次数 / 本次死亡记录 / 童话事件（绝望童话事件·神级例外：玛丽·安是神，事件进度不随世界倒流）；死亡回归系统自身全部字段维持当前
-  // 拍照相册/天气预报/同行档案：不属于保留项，随快照恢复（默认路径，无保留处理）
+  // 相册、天气、同行现实状态随快照恢复，手机已知人物资料另存到回归标记。
   // 注意：成就已拆分——完整定义在 成就系统模块内嵌常量、已解锁状态在 chatMetadata（天然跨轮回保留，不随快照）；
   // 判定清单由成就系统模块动态生成（常量−已解锁），不占 stat_data、无恢复/保留问题
   const 保留 = {
@@ -760,11 +929,22 @@ function 应用快照恢复(数据, 快照) {
   }
   // 死亡回归系统自身全部字段维持当前（队列/激活下标/窗口/回归标志不随快照恢复）
   数据.顶层.死亡回归系统 = 保留.死亡回归系统 || 数据.顶层.死亡回归系统 || {};
-  if (回归计算事务?.槽?.随机排期) {
-    const 排期 = 快照.顶层?.死亡回归系统?.随机排期, 验证 = 取共享接口('验证随机排期');
-    if (typeof 验证 !== 'function' || 验证(排期, 快照) !== true || 排期.baseTime !== 快照.顶层.时间) throw Error('目标快照排期未证');
-    数据.顶层.死亡回归系统.随机排期 = _.cloneDeep(排期);
-    回归计算事务.槽.随机排期 = {version:1,current:_.cloneDeep(排期),pending:null,duelDeferred:false};
+  if (回归计算事务?.槽 && (回归计算事务.原生 || 回归计算事务.槽.随机排期)) {
+    const 排期 = 快照.顶层?.死亡回归系统?.随机排期;
+    const 原生 = 回归计算事务.原生;
+    const 日志 = 原生
+      ? (validPlan(排期) && 排期.baseTime <= 快照.顶层.时间 ? {version:1,current:_.cloneDeep(排期),pending:null,duelDeferred:false} : null)
+      : 死亡Ledger.readRestoreSchedule(快照);
+    if (日志) {
+      数据.顶层.死亡回归系统.随机排期 = _.cloneDeep(日志.current);
+      回归计算事务.槽.随机排期 = 日志;
+    } else {
+      if (!原生) throw Error('目标快照排期未证');
+      const baseTime = 快照.顶层.时间, delaySeconds = randomSecond();
+      const next = { version: 1, id: 'schedule:' + crypto.randomUUID(), baseTime, targetTime: gameTime(seconds(baseTime) + delaySeconds), delaySeconds };
+      数据.顶层.死亡回归系统.随机排期 = next;
+      回归计算事务.槽.随机排期 = {version:1,current:_.cloneDeep(next),pending:null,duelDeferred:false};
+    }
   }
   // 跳跃时间整块为瞬态结算字段：立即重置（不随快照恢复）；快照缺失/为 null 时初始化为完整"未跳跃"块
   if (数据.顶层.跳跃时间) 重置跳跃(数据.顶层.跳跃时间);
@@ -795,11 +975,11 @@ function 应用快照恢复(数据, 快照) {
       // 追加型日志（防复活）
       '物品操作日志',
       // 其他瞬态（开局信号也清：防回归后旧确认/结果复活；世界书开关以 成功→非成功 信号重置）
-      '开局确认', '开局初始化结果', '同伴战斗袭击', '移动路线情报', '跳跃寒冷提醒', '跳跃继续消磨', '跳跃稳定水源',
+      '开局确认', '开局初始化结果', '同伴战斗袭击', '跳跃寒冷提醒',
       // 叙事确认型回执与日志游标（随物品操作日志/待办一并重置）；跳跃规划镜像（跳跃时间 整块重置同口径，防残留误导）
       '已知信息摘要', // 派生缓存：目击记录已跨轮回保留，摘要由小手机重算
       '叙事回执', '日志游标', '日志序号',
-      '可安全跳跃至', '限制因素', '最小限制因素', '跳跃打断原因', '跳跃食用过期食物',
+      '可安全跳跃至', '限制因素', '最小限制因素', '跳跃打断原因',
       '预计消耗能量', '预计消耗水分', '预计消耗食物量', '预计睡眠时间',
     ];
     for (const 键 of 键们) {
@@ -808,6 +988,12 @@ function 应用快照恢复(数据, 快照) {
     // 结果回执ID 与结果值同生共死：上面的按值类型清空会把对象写成 null（schema 不接受），故单独归零为 {}
     if ('结果回执ID' in 派) 派.结果回执ID = {};
     if ('移动许可' in 派) 派.移动许可 = null;
+    delete 派.跳跃补给;
+    delete 派.本轮睡眠;
+    // 老存档回到当前规则后，已废止的暂存字段随恢复一并丢弃。
+    delete 派.跳跃继续消磨;
+    delete 派.跳跃稳定水源;
+    delete 派.跳跃食用过期食物;
   }
   // 恢复时回归标记楼层索引随快照带回旧值必须清空——成功插楼后再写入新值；失败=null（防守卫2 用旧索引误判重复/漏判）
   数据.顶层._派生 = 数据.顶层._派生 || {};
@@ -827,19 +1013,20 @@ function 队列重整(变量, 回归, 数据) {
   if (激活 == null) { console.warn('[死亡回归] 队列重整下标不可证，保留原队列'); return false; }
   const 队列 = 回归.检查点队列 || [];
   for (let i = 0; i < 激活; i++) { const 槽 = 队列[i]; if (槽) 释放存档楼层(变量, 槽.存档楼层号); } // 丢弃未来线并释放
-  const 保留 = [队列[激活] || null, 队列[激活 + 1] || null, 队列[激活 + 2] || null];
+  const 保留 = checkpointQueue(队列.slice(激活));
   回归.检查点队列 = 保留;
+  retainReturnedCheckpointNumbers(回归);
   回归.当前激活存档下标 = 0;
   // 激活归 0 同批写进会话持久块（否则下一楼被基线覆盖时会被旧块旧下标反灌，新档被降级）
   if (数据) 同步会话持久块(变量, 数据);
 }
-function 窗口状态检查(变量, 数据) {
+function 窗口状态检查(变量, 数据, 死亡时间) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 回归 = 顶层.死亡回归系统;
   if (!回归) return;
   const 截止 = 回归.连续死亡窗口截止时间;
   if (!截止) return;
-  if (new Date(顶层.时间) > new Date(截止)) { // 当前时间 超过截止 → 关闭窗口（恰好在截止秒仍算窗口内，与是否连续死亡同口径）
+  if (new Date(死亡时间 ?? 顶层.时间) > new Date(截止)) {
     回归.连续死亡窗口截止时间 = null;
     队列重整(变量, 回归, 数据);
   }
@@ -850,11 +1037,11 @@ function 队列自检(变量, 数据) {
   if (!回归) return;
   if (合法下标(回归.当前激活存档下标) == null) return false;
   const 原队 = Array.isArray(回归.检查点队列) ? 回归.检查点队列 : [];
-  const 队列 = [原队[0] || null, 原队[1] || null, 原队[2] || null];
+  const 队列 = 原队.slice(0, CHECKPOINT_CAPACITY);
   const 底 = 回归.最终回溯终点 || 最终回溯终点;
   const 已用 = new Set();
   let 上个时间 = Infinity;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 队列.length; i++) {
     const 槽 = 队列[i];
     if (!槽) continue;
     const 号 = 合法档号(槽.存档楼层号);
@@ -916,7 +1103,53 @@ function 取聊天标识(ctx) {
   try { if (ctx && ctx.chatId) return String(ctx.chatId); } catch (e) { /* 忽略 */ }
   return '';
 }
-function 插入回归标记楼层(激活cp, 死亡类型, 顶层, 回归数据) {
+// 只留玩家在手机里能读到的资料。档案放在回归标记上，不把旧线的人和关系带回现实。
+function 留存手机人物档案(chat, 当前) {
+  const 记忆 = new Map();
+  const 收录 = (名, 类别, 档案, 摘要, 日志) => {
+    if (!名 || typeof 名 !== 'string') return;
+    const 旧 = 记忆.get(名);
+    const 内容 = Object.fromEntries(Object.entries(档案 || {}).filter(([,值]) =>
+      Array.isArray(值) && 值.length || Number.isFinite(值) || typeof 值 === 'string' && 值.trim() && !/^[?？]+$/.test(值.trim())));
+    if (!Object.keys(内容).length && !摘要 && !旧 && !日志?.length) return;
+    const 记录 = new Map();
+    for (const 项 of [...(旧?.日志 || []), ...(Array.isArray(日志) ? 日志 : [])]) 记录.set(JSON.stringify(项), 项);
+    记忆.set(名, { 名, 类别: 类别 || 旧?.类别 || '路人', 档案: _.cloneDeep({ ...旧?.档案, ...内容 }),
+      摘要: String(摘要 || 旧?.摘要 || ''), 日志: _.cloneDeep([...记录.values()]) });
+  };
+  const 从死亡页 = 数据 => {
+    const 角 = 数据?.角色;
+    if (!角) return;
+    const 卡片 = Array.isArray(角.登场人物卡片) ? 角.登场人物卡片 : [];
+    const 可见 = new Set(Array.isArray(数据.主角?.同行栏) ? 数据.主角.同行栏 : []);
+    for (const 卡 of 卡片) {
+      const 名 = 卡?.NPC识别名;
+      if (!名) continue;
+      可见.add(名);
+      if (!角.重要角色?.[名] && !角.路人角色?.[名]) 收录(名, null, null, 卡.简要信息);
+    }
+    for (const 类别 of ['重要','路人']) {
+      for (const [名,人] of Object.entries(角[类别+'角色'] || {})) {
+        if (可见.has(名)) 收录(名, 类别, 人?.人物档案, 人?.角色人设摘要, 人?.羁绊变更日志);
+      }
+    }
+  };
+  const 旧楼 = [];
+  for (let i = (chat?.length || 0) - 1; i > 0; i--) {
+    const 标记 = chat[i]?.extra;
+    if (!标记?.回归存档点 || !标记.存档点死亡时间) continue;
+    if (Array.isArray(标记.手机人物档案)) {
+      for (const 条 of 标记.手机人物档案) if (条) 收录(条.名, 条.类别, 条.档案, 条.摘要, 条.日志);
+      break;
+    }
+    const 死亡页 = chat[i-1], 数据 = 死亡页?.variables?.[死亡页.swipe_id ?? 0]?.stat_data;
+    if (['死亡','感染转化'].includes(数据?.主角?.生命状态)) 旧楼.push(数据);
+  }
+  旧楼.reverse().forEach(从死亡页);
+  从死亡页(当前);
+  return [...记忆.values()];
+}
+function 插入回归标记楼层(激活cp, 死亡类型, 顶层, 回归数据, 由发送保存 = false, 手机人物档案 = []) {
   const 复位 = () => { if (顶层 && typeof 顶层 === 'object') 顶层._死亡已处理 = false; };
   try {
     const ctx = 取上下文();
@@ -954,11 +1187,21 @@ function 插入回归标记楼层(激活cp, 死亡类型, 顶层, 回归数据) 
     }
     const 文案 = `【存档点（过去）】世界回溯至 ${时间}${地点 ? '（' + 地点 + '）' : ''}。以上楼层为已抹除的死亡时间线（第${已抹除序号 ?? '未知'}时间线，${死亡标签}，你保有记忆，玛丽·安与莉耶芙为既有例外）；以下自存档点继续（第${时间线序号 ?? '未知'}时间线，当前）。`;
     const extra = { type: 'narrator', swipeable: false, 回归存档点: true, 存档点时间: 时间, 存档点地点: 地点, 存档点死亡时间: 死亡时间 || null, 时间线序号: 时间线序号 };
-    if (死亡Ledger?.readProjectionContext()) {
+    if (手机人物档案.length) extra.手机人物档案 = 手机人物档案;
+    if (由发送保存) {
+      const context = selectLegacyReturnVisibilityWindow(chat, 激活cp, ctx.chatMetadata?.死亡回归存档);
+      if (context) extra.huoxiaquReturnContext = context;
+      const 样本 = ctx.chatMetadata?.死亡回归存档?.长跳样本?.['档' + 激活cp?.存档楼层号];
+      if (样本) extra.huoxiaquReturnRange = 样本;
+    }
+    const 投影上下文 = 死亡Ledger?.readProjectionContext();
+    if (投影上下文) {
       顶层._派生.回归标记楼层索引 = chat.length;
       顶层._死亡已处理 = false;
       回溯数据.stat_data.顶层._派生.回归标记楼层索引 = chat.length;
-      chat.push({name:'SillyTavern System',is_user:false,is_system:true,mes:文案,variables:[回溯数据],extra});
+      const 标记 = {name:'SillyTavern System',is_user:false,is_system:true,mes:文案,variables:[回溯数据],extra};
+      if (投影上下文.旧档回归发送时戳 !== undefined) 标记.send_date = 投影上下文.旧档回归发送时戳;
+      chat.push(标记);
       return;
     }
     // —— 归属指纹（进入时捕获）与复核 ——
@@ -1005,7 +1248,7 @@ function 插入回归标记楼层(激活cp, 死亡类型, 顶层, 回归数据) 
         回溯数据.stat_data.顶层._派生 = 回溯数据.stat_data.顶层._派生 || {};
         回溯数据.stat_data.顶层._派生.回归标记楼层索引 = 认领;
       }
-      if (认领 == null) return; // 没有可认领的标记楼：不写回、不保存（不留假成功）
+      if (认领 == null || 由发送保存) return; // 标记楼已携带恢复变量，发送前插楼由外层统一保存
       if (!归属仍成立(认领)) { 告警('写回前归属复核未通过'); return; }
       // 双保险：消息已带 variables 后，再向该楼层整块写入（不触发 VARIABLE_UPDATE_ENDED），防 MagVarUpdate 基线初始化覆盖恢复态
       // 写回后轮询校验（150ms×10），确认恢复态真正落楼（开局前端 落变量 同口径）；每步先过归属复核
@@ -1046,7 +1289,7 @@ function 插入回归标记楼层(激活cp, 死亡类型, 顶层, 回归数据) 
     } else {
       // 回退通道：TH createChatMessages（宿主内部 await 后才 splice）——只认领已落在本聊天的插入，认不到就不写回、不保存
       try {
-        Promise.resolve(createChatMessages([{ role: 'system', message: 文案, is_hidden: true, data: _.cloneDeep(回溯数据), extra }], { insert_at: 'end', refresh: 'affected' }))
+        return Promise.resolve(createChatMessages([{ role: 'system', message: 文案, is_hidden: true, data: _.cloneDeep(回溯数据), extra }], { insert_at: 'end', refresh: 'affected' }))
           .then(() => {
             if (typeof 脚本在任 === 'function' && !脚本在任()) return;
             let 认到 = null;
@@ -1107,16 +1350,17 @@ function 检查点初始化(变量, 数据) {
   快照.顶层.跳跃时间 = null;
   const 楼层号 = 写入存档楼层(变量, 快照);
   if (合法档号(楼层号) == null) return false;
-  回归.检查点队列 = [{
+  回归.检查点队列 = checkpointQueue([{
     检查点时间: 快照.顶层.时间,
     存档楼层号: 楼层号,
-    剧情阶段标记: 顶层._派生?.剧情阶段 || '',
-    地点: 顶层.地点 || '',
-    场景摘要: 提取场景摘要(快照.顶层 || 顶层, 快照.主角 || 主角),
+    剧情阶段标记: 快照.顶层._派生?.剧情阶段 || '',
+    地点: 快照.顶层.地点 || '',
+    场景摘要: 提取场景摘要(快照.顶层, 快照.主角),
     // 备注供小手机「存档回执弹窗」判定用：初始档（含晚加载兜底）都不算存档，不提示。
     // ★同一判据的另一处实现：_小手机.js 是初始档备注()——改这里的文案必须同批改那一处。
     备注: 无开局基线 ? '初始档（晚加载兜底）' : '初始档',
-  }, null, null];
+  }]);
+  retainReturnedCheckpointNumbers(回归);
   回归.当前激活存档下标 = 0;
   回归.连续死亡窗口截止时间 = null;
   同步会话持久块(变量, 数据); // 初始档建立即同步（激活 0 + 窗口 null）
@@ -1135,8 +1379,20 @@ function 回归重复跳过(数据, 回归) {
   } catch (e) { /* 忽略 */ }
 }
 
+function 读取旧档前序状态(chat, index) {
+  for (let i = index - 1; i >= 0; i--) {
+    const row = chat[i];
+    const marker = row?.extra?.回归存档点 === true;
+    if (!row || (row.is_system === true && !marker)) continue;
+    const state = row.variables?.[row.swipe_id ?? 0]?.stat_data;
+    if (合法线号(state?.主角?.死亡次数) != null) return state;
+    if (marker) break;
+  }
+  return null;
+}
+
 // --- 死亡回归机械结算 + 全量恢复（死亡回归系统唯一处理入口）---
-function 死亡回归投影(变量, 数据) {
+function 死亡回归投影(变量, 数据, 由发送保存 = false, 本轮申报 = 0) {
   if (!脚本在任() || 回归计算事务 || !['死亡', '感染转化'].includes(数据?.主角?.生命状态)) return;
   const ctx = 取上下文(), chat = ctx?.chat, id = 取聊天标识(ctx), 元 = ctx?.chatMetadata;
   const 原槽 = 元 ? 元.死亡回归存档 : 变量.死亡回归存档;
@@ -1154,16 +1410,22 @@ function 死亡回归投影(变量, 数据) {
   try {
     待变量 = _.cloneDeep(变量); 待数据 = _.cloneDeep(数据); 待变量.stat_data = 待数据;
     待槽 = _.cloneDeep(原槽 || { 快照: {}, 计数: 0, 开局快照: null });
-    // 同既有基线防御：死亡楼计数被清零时，只从可证会话计数恢复，仍只写副本。
-    const 持久死次 = 合法线号(原槽?.死亡次数);
-    if (合法线号(待数据.主角.死亡次数) === 0 && 持久死次 != null && 持久死次 > 0) 待数据.主角.死亡次数 = 持久死次;
-    回归计算事务 = { 变量: 待变量, 槽: 待槽 };
-    果 = 死亡回归计算(待变量, 待数据);
+    if (由发送保存 && Array.isArray(chat)) {
+      const 前序 = 读取旧档前序状态(chat, chat.length - 1);
+      const 前序死次 = 合法线号(前序?.主角?.死亡次数);
+      if (前序死次 != null) 待数据.主角.死亡次数 = 前序死次;
+    } else {
+      const 持久死次 = 合法线号(原槽?.死亡次数);
+      if (合法线号(待数据.主角.死亡次数) === 0 && 持久死次 != null && 持久死次 > 0) 待数据.主角.死亡次数 = 持久死次;
+    }
+    回归计算事务 = { 变量: 待变量, 槽: 待槽, 原生: 由发送保存 || !元?.deathReturnLedger };
+    果 = 死亡回归计算(待变量, 待数据, 本轮申报);
   } catch (e) {
     console.warn('[死亡回归] 副本计算失败，保留死态与重试：' + String(e?.message || e));
     throw e;
   } finally { 回归计算事务 = null; }
   if (!果?.已完成 && !果?.已重复) return;
+  const 手机人物档案 = 果.已完成 ? 留存手机人物档案(chat, 数据) : [];
   if (!仍有效()) { console.warn('[死亡回归] 提交前归属或内容已变化，放弃旧续体'); return; }
   // 普通数据的同步提交；敌意 getter/Proxy 与外部桥副作用不在原子承诺内。
   if (原槽) 检查点同步叶(原槽, 待槽);
@@ -1180,7 +1442,8 @@ function 死亡回归投影(变量, 数据) {
     if (楼页.some((x, i) => chat[i] !== x.楼 || (chat[i]?.swipe_id ?? 0) !== x.页 || chat[i]?.variables !== x.变量 || chat[i]?.variables?.[x.页] !== x.值)) return false;
     return chat.length === 楼页.length || (容许标记 && chat.length === 楼页.length + 1 && chat[楼页.length]?.extra?.回归存档点 === true);
   };
-  if (死亡Ledger?.readProjectionContext()) {
+  const 签名投影 = Boolean(死亡Ledger?.readProjectionContext() && !由发送保存 && 元?.deathReturnLedger);
+  if (签名投影) {
     // Existing derivation functions write the supplied tree and read achievement state.
     // Missing state is the real read-only provider's empty unlocked set.
     const 取成就 = 取共享接口('取已解锁集快照');
@@ -1192,24 +1455,22 @@ function 死亡回归投影(变量, 数据) {
     if (!普通对象(成就集) || JSON.stringify(成就集) !== JSON.stringify(元.成就状态 ?? {}) || JSON.stringify(元) !== 成就前像)
       throw Error('restore-derived-readonly-source-unproven');
   }
-  if (死亡Ledger?.readProjectionContext()) {
-    const archive=元.死亡回归存档.快照['档'+果.激活cp?.存档楼层号];
-    restoreScheduleFromArchive({snapshot:archive,restoredState:数据,pendingSlot:元.死亡回归存档});
-  }
   for (const 名 of ['重算派生', '成就同步派生']) {
     if (!提交归属有效()) { console.warn('[死亡回归] 已提交后归属变化，停止派生桥与保存'); return; }
     try {
       const 桥 = 取共享接口(名);
       if (typeof 桥 === 'function' && 提交归属有效()) 桥.call(globalThis, 数据);
-    } catch (e) { if (死亡Ledger?.readProjectionContext()) throw e; console.warn('[死亡回归] 已提交，派生桥失败：' + String(e?.message || e)); }
+    } catch (e) { if (签名投影) throw e; console.warn('[死亡回归] 派生桥失败：' + String(e?.message || e)); }
     if (!提交归属有效()) { console.warn('[死亡回归] 派生桥后归属变化，停止后续外部动作'); return; }
   }
   if (!提交归属有效()) return;
   if (死亡Ledger?.readProjectionContext()) 死亡Ledger.readProjectionContext().__ledgerRestoreSlot = 果.激活cp?.存档楼层号;
-  插入回归标记楼层(果.激活cp, 果.死亡类型, 数据.顶层, 变量);
+  const insertion = 插入回归标记楼层(果.激活cp, 果.死亡类型, 数据.顶层, 变量, 由发送保存, 手机人物档案);
+  if (由发送保存) return insertion;
+  if (insertion?.then) return insertion.then(() => { if (提交归属有效(true)) 安全保存聊天(); });
   if (提交归属有效(true)) 安全保存聊天();
 }
-function 死亡回归计算(变量, 数据) {
+function 死亡回归计算(变量, 数据, 本轮申报 = 0) {
   const 顶层 = 数据.顶层 || (数据.顶层 = {});
   const 主角 = 数据.主角 || (数据.主角 = {});
   const 回归 = 顶层.死亡回归系统;
@@ -1221,8 +1482,6 @@ function 死亡回归计算(变量, 数据) {
   // 仅写 本次死亡记录 而生命状态仍为"存活"时不结算——记录是叙事快照，不是触发信号；
   // 死亡但记录缺失（本轮解析助手漏写）照常结算，死因/地点留给下方兜底。
   if (主角.生命状态 !== '死亡' && 主角.生命状态 !== '感染转化') return;
-  // 持续扣血先留一轮死亡描写；即时致死/感染转化没有这条通知，沿原语义立即回归。
-  if (主角.生命状态 === '死亡' && (顶层._派生?.$剧情通知?.事件 || []).some(e => e?.类型 === '缓慢死亡' && e.线 === 顶层._派生?.时间线状态?.当前序号 && e.已交付 !== true)) return;
   if (合法下标(回归.当前激活存档下标) == null) throw Error('激活下标不可证'); // 不在此处复位 _死亡已处理：由 插入回归标记楼层 完成/失败后统一复位（防插入完成前二次回归）
   // —— 防重复结算守卫（重roll 死亡楼层 / 解析助手对同一死亡消息重复应用更新时会再次触发 VARIABLE_UPDATE_ENDED）——
   let ctx = null;
@@ -1366,6 +1625,7 @@ function 死亡回归计算(变量, 数据) {
   if (顶层._死亡已处理) return;
   const 死次 = 合法线号(主角.死亡次数 ?? 0);
   if (死次 == null || 死次 >= Number.MAX_SAFE_INTEGER) throw Error('死亡次数不可安全递增');
+  const 本轮次数 = Number.isSafeInteger(本轮申报) && 本轮申报 > 1 && Number.isSafeInteger(死次 + 本轮申报) ? 本轮申报 : 1;
   顶层._死亡已处理 = true;
   回归.是否触发回归 = true;
   回归.回归中 = true;
@@ -1384,7 +1644,7 @@ function 死亡回归计算(变量, 数据) {
   // 若继续优先读旧记录.死亡地点，第二次及以后死亡会一直沿用第一次死亡地点(便利店死亡记成“龙乃中学大门”)。
   // 改为：本次死亡楼层 顶层.地点 优先；仅当前楼层无地点时回退旧记录/空串。
   const 死亡地点 = 顶层.地点 || (死亡记录 && 死亡记录.死亡地点) || '';
-  const 死亡类型 = 主角.生命状态 === '感染转化' ? '感染转化' : (主角.生命状态 === '死亡' ? '死亡' : ((主角.感染倒计时?.是否感染 && (Number(主角.感染倒计时.剩余分钟) ?? 100) <= 0) ? '感染转化' : '死亡'));
+  const 死亡类型 = 主角.生命状态 === '感染转化' ? '感染转化' : '死亡';
   const 旧记录 = 回归.本次死亡记录 || {};
   const 直接死因 = 旧记录.直接死因 || '';
   const 致伤来源 = 旧记录.致伤来源 || null;
@@ -1399,12 +1659,12 @@ function 死亡回归计算(变量, 数据) {
   }
 
   // 步骤2：窗口状态检查（优先级最高）
-  窗口状态检查(变量, 数据);
-  // 步骤3：窗口内死亡 → 向更旧档位级联回溯（搜索区间显式 [激活下标+1, 2]，越界一律视为未找到）
+  窗口状态检查(变量, 数据, 死亡时间);
+  // 步骤3：窗口内死亡 → 向更旧档位级联回溯
   let 是否连续死亡 = !!回归.连续死亡窗口截止时间 && new Date(死亡时间) <= new Date(回归.连续死亡窗口截止时间);
   if (是否连续死亡) {
     let 新下标 = 合法下标(回归.当前激活存档下标);
-    for (let i = 新下标 + 1; i <= 2; i++) { if ((回归.检查点队列 || [])[i]) { 新下标 = i; break; } }
+    for (let i = 新下标 + 1; i < CHECKPOINT_CAPACITY; i++) { if ((回归.检查点队列 || [])[i]) { 新下标 = i; break; } }
     回归.当前激活存档下标 = 新下标;
   }
   // 步骤4：队列自检与修复 → 读取激活检查点快照并全量恢复（保留项除外）
@@ -1415,10 +1675,10 @@ function 死亡回归计算(变量, 数据) {
   if (cp && !读取存档楼层(变量, cp.存档楼层号)) {
     const 队列 = 回归.检查点队列 || [];
     let 找到 = false;
-    for (let i = idx + 1; i <= 2; i++) { if (队列[i] && 读取存档楼层(变量, 队列[i].存档楼层号)) { idx = i; 回归.当前激活存档下标 = i; 找到 = true; break; } }
+    for (let i = idx + 1; i < CHECKPOINT_CAPACITY; i++) { if (队列[i] && 读取存档楼层(变量, 队列[i].存档楼层号)) { idx = i; 回归.当前激活存档下标 = i; 找到 = true; break; } }
     if (!找到) {
       (回归.检查点队列 || []).forEach(q => { if (q) 释放存档楼层(变量, q.存档楼层号); });
-      回归.检查点队列 = [null, null, null];
+      回归.检查点队列 = checkpointQueue();
       检查点初始化(变量, 数据);
       idx = 合法下标(回归.当前激活存档下标);
     }
@@ -1438,12 +1698,14 @@ function 死亡回归计算(变量, 数据) {
   let 顶层新 = 数据.顶层 || (数据.顶层 = {});
   let 主角新 = 数据.主角 || (数据.主角 = {});
   let 回归新 = 顶层新.死亡回归系统 || (顶层新.死亡回归系统 = {});
+  retainReturnedCheckpointNumbers(回归新, [...(回归.已回溯存档 || []), cp.存档楼层号]);
   // 步骤5~7：生命状态 / 精神 / 死亡次数（在恢复后的数据上进行）
   主角新.生命状态 = '存活';
   const 每次消耗值 = Number(回归新?.每次回归精神消耗);
   const 每次回归消耗 = Number.isFinite(每次消耗值) && 每次消耗值 >= 0 ? 每次消耗值 : 5;
-  主角新.精神 = Math.max(0, (主角新.精神 ?? 0) - 每次回归消耗 * (1 - Math.max(0, Math.min(100, 成就percent(顶层新.成就系统?.成就库, '主角.回归精神消耗减免'))) / 100)); // 成就 Day by Day：100% 减免 → 不再消耗精神
-  主角新.死亡次数 = 死次 + 1;
+  const 单次精神消耗 = 每次回归消耗 * (1 - Math.max(0, Math.min(100, 成就percent(顶层新.成就系统?.成就库, '主角.回归精神消耗减免'))) / 100);
+  主角新.精神 = Math.max(0, (主角新.精神 ?? 0) - 单次精神消耗 * 本轮次数);
+  主角新.死亡次数 = 死次 + 本轮次数;
   // 步骤8：写入本次死亡记录
   回归新.本次死亡记录 = {
     死亡时间, 死亡地点, 死亡类型,
@@ -1451,7 +1713,7 @@ function 死亡回归计算(变量, 数据) {
     本次轮回次数: 主角新.死亡次数,
   };
   // 步骤9：废土日志新增"死亡回归"类型条目（关联死亡记录快照 + 回归目标检查点）
-  写死亡日志(数据, 回归新.本次死亡记录, (回归新.检查点队列 || [])[合法下标(回归新.当前激活存档下标)] || null);
+  写死亡日志(数据, 回归新.本次死亡记录, (回归新.检查点队列 || [])[合法下标(回归新.当前激活存档下标)] || null, 本轮次数);
   // 步骤10：连续死亡窗口截止时间 = 本次死亡记录.死亡时间 + 10 分钟（锚定死亡时刻）
   回归新.连续死亡窗口截止时间 = 格式化(new Date(死亡时间).getTime() + 10 * 60000);
   // 持久化会话字段（死亡次数/窗口/激活下标 → chatMetadata 块，防新楼基线归零）：单一出口
@@ -1462,14 +1724,9 @@ function 死亡回归计算(变量, 数据) {
   const 轮回次数 = 主角新.死亡次数 ?? 0;
   顶层新._派生 = 顶层新._派生 || {};
   // 时间线编号（内部唯一身份，与「死亡次数」分离）：以回归**前**捕获的可靠旧线号为基准单调递增，
-  // 新号恒大于旧号（至少 max(合法旧号+1, 本轮死亡次数)）⇒ 保留的旧线目击/在途请求不会与新线同号；
-  // 可证旧号与可核标记都不可得时保持既有初始退路（＝本轮死亡次数）。死亡次数本身、触发、锚点、扣值与记忆文案均不变。
-  // 本轮死亡次数若非法/不可安全表示则按既有退路 1（不改变原语义，只保证候选恒为安全整数）
-  let 本轮计数 = Number(轮回次数);
-  if (!Number.isSafeInteger(本轮计数) || 本轮计数 < 1) 本轮计数 = 1;
-  // 水位缺失只可能出现在「状态在但旧号不可证且无留存标记」：此时**不得落回初线 1**（否则按初线 1 记账的旧目击会被重新当成当前线），至少取 2。
-  const 新线号候选 = (分配水位 == null) ? Math.max(2, 本轮计数) : Math.max(分配水位 + 1, 本轮计数);
-  // 分配安全已由入口闸保证（水位+1 是安全整数、本轮计数被规整为安全整数 ⇒ 候选恒安全且 > 水位）；
+  // 有可证水位时，一次恢复只分配一条新线。旧线与留存标记均不可核时沿用至少从 2 起算的退路。
+  const 新线号候选 = 分配水位 == null ? Math.max(2, 死次 + 1) : 分配水位 + 1;
+  // 分配安全已由入口闸保证（水位和旧次数都可安全递增）。
   // 此处保留一条不可达的末道防线：真越界则宁可不写时间线状态并留告警，也绝不写坏号/重复号。
   if (Number.isSafeInteger(新线号候选) && (分配水位 == null || 新线号候选 > 分配水位)) {
     // 已抹除号＝确切旧号；旧号不可证时为 null（未知），不把最大留存标记冒充本轮旧线
@@ -1490,13 +1747,14 @@ function 死亡回归计算(变量, 数据) {
   if (顶层新.童话事件?.阶段 && 顶层新.童话事件.阶段 !== '未触发') 记忆段.push(`童话事件：${顶层新.童话事件.阶段}`);
   if (数据.角色?.重要角色?.['莉耶芙']?.角色羁绊) 记忆段.push(`莉耶芙羁绊：${数据.角色.重要角色['莉耶芙'].角色羁绊}`);
   记忆段.push(`死亡次数：${轮回次数}`);
-  顶层新._派生.回归记忆提示 =
-    `【回归记忆】本次机械恢复后的当前线=第${顶层新._派生.时间线状态?.当前序号 ?? '未知'}时间线；恢复时刻=${激活cp?.检查点时间 || '未知时间'}（快照档号 ${激活cp?.存档楼层号 ?? '?'}）。机械恢复已完成；回归后具体情景若尚未生成，应由本次叙事AI依请求中的真实恢复时间、地点、人物与物资状态生成，不得复制旧线正文作为回归事实；若已经生成，则以当前有效历史中的该情景为准。` +
-    `【跨轮回记忆（你保有，玛丽·安与莉耶芙为既有例外）】${记忆段.join('；') || '无'}。` +
-    `【已抹除时间线】最近一次死亡：${死亡时间}${死亡地点 ? '于' + 死亡地点 : ''}（${死亡类型}）${直接死因 ? '，直接死因：' + 直接死因 : ''}；此前已轮回 ${轮回次数} 次（含本次）。` +
-    `【当前事实】本次死亡前状态已按目标档恢复；后续叙事以本请求的真实当前状态与当前有效历史为准，已生成的当前线剧情仍是有效事实，不因落在相同时间区间而抹除，也不因本提示跨轮保留而重新回滚。主角保有跨轮回记忆，玛丽·安与莉耶芙为既有例外；除两人外其他角色不知晓旧时间线。引用已抹除旧线只能用“我记得/我经历过”，不得当作当前已发生。`;
-  // ★S4-P2c 时间线边界（深度修法）：标记楼对 AI 不可见，故把边界写进注入文本，使模型可准确定位已抹除范围
-  顶层新._派生.回归记忆提示 += '\n【时间线边界】当前线=第' + String(顶层新._派生.时间线状态?.当前序号 ?? '未知') + '时间线；本次已抹除旧线=第' + String(旧线号 ?? '未知') + '时间线；目标档时间=' + String(激活cp?.检查点时间 || '未知') + '（快照档号 ' + String(激活cp?.存档楼层号 ?? '?') + '），实际死亡时刻=' + String(死亡时间) + '。已抹除范围仅为机械回归账本及实际死亡边界确认的本次旧线因果区段（含该次死亡），不得仅按线号或时间区间扩大；回到更旧档时，以机械因果归属识别被撤销的后续分支。时间只作标记，不能将同一时段内所有剧情判为旧线，不能抹除当前有效历史中的剧情；旧线号未知时保持未知，不依据当前号或死亡次数推断。';
+  顶层新._派生.回归记忆提示 = [
+    '【回归记忆】主角记得旧线。除玛丽·安与莉耶芙外，其他人不知道旧线经历。',
+    '【旧线记忆】' + (旧线号 ? '第' + 旧线号 + '时间线，' : '') + 死亡时间 + (死亡地点 ? '，' + 死亡地点 : '') + '，' + 死亡类型 +
+      (直接死因 ? '，' + 直接死因 : '') + (本轮次数 > 1 ? '。当轮共死亡' + 本轮次数 + '次' : '') + '。存档之后到这次死亡的行动已失效。',
+    '【回溯时刻】' + (激活cp?.检查点时间 || 顶层新.时间) + '，' + (激活cp?.地点 || 顶层新.地点) + '。',
+    '【当前事实】第' + 顶层新._派生.时间线状态.当前序号 + '时间线。回溯后已经发生的事继续有效。按本轮玩家输入从最新情景接着写。',
+    记忆段.join('，')
+  ].join('\n');
   // 身体状态随快照恢复（回归不额外治愈，身体回溯到存档点并继承存档点状态，不做任何清零）
   // 跳跃时间整块立即重置；时钟重置（防止冷代码按死亡前时钟重复扣减）
   if (顶层新.跳跃时间) 重置跳跃(顶层新.跳跃时间);
@@ -1549,7 +1807,7 @@ function 标记被抹除日志(数据, 快照) {
   } catch (e) { /* 标记失败不影响回归主流程 */ }
 }
 
-function 写死亡日志(数据, 记录, 目标cp) {
+function 写死亡日志(数据, 记录, 目标cp, 本轮次数) {
   const 顶层 = 数据.顶层;
   if (!记录 || !顶层?.小手机?.废土日志) return;
   const 日志 = 顶层.小手机.废土日志.日志条目 || (顶层.小手机.废土日志.日志条目 = []);
@@ -1571,6 +1829,16 @@ function 写死亡日志(数据, 记录, 目标cp) {
       本次轮回次数: 记录.本次轮回次数,
     },
     关联储存点位置: 目标cp ? { 检查点时间: 目标cp.检查点时间 || null, 存档楼层号: 目标cp.存档楼层号 ?? null } : null,
+  });
+  if (本轮次数 > 1) 日志.push({
+    去重键: 键 + '|本轮其余死亡',
+    时间: 记录.死亡时间,
+    已抹除时间线: true,
+    来源: '脚本已核实',
+    事件类型: '死亡回归',
+    内容: `本轮另确认 ${本轮次数 - 1} 次死亡，具体时间和死因未知。`,
+    关联死亡记录: null,
+    关联储存点位置: null,
   });
 }
 
@@ -1607,7 +1875,7 @@ function 重建初始档(变量, 数据) {
   try {
     if (数据?.主角) 数据.主角.死亡次数 = 0;
     const 回归 = 数据?.顶层?.死亡回归系统;
-    if (回归) { 回归.连续死亡窗口截止时间 = null; 回归.当前激活存档下标 = 0; 回归.本次死亡记录 = null; }
+    if (回归) { 回归.连续死亡窗口截止时间 = null; 回归.当前激活存档下标 = 0; 回归.本次死亡记录 = null; delete 回归.已回溯存档; }
   } catch (e) { /* 忽略 */ }
   检查点初始化(变量, 数据);
 }
@@ -1736,6 +2004,7 @@ function 桥注册(名, 值) {
 桥注册('释放存档楼层', 释放存档楼层);
 桥注册('提取场景摘要', 提取场景摘要);
 桥注册('检查点初始化', 检查点初始化);
+桥注册('原生随机存档批', 原生随机存档批);
 桥注册('重建初始档', 重建初始档);
 桥注册('同步会话持久块', 同步会话持久块);
 
@@ -1768,10 +2037,14 @@ try { console.info('[死亡回归] 桥接自检：' + JSON.stringify(Object.keys
  → 原本 await 卡在注册之前，主处理器从未挂载（冷代码/存读档/小手机/成就/开局/世界书开关 全链路静默失效）。
  改为限时等待（1.5s）+ 事件名兜底（Mvu 缺失时直接用 MVU 官方事件字符串）。 */
 async function 死亡回归结算(变量, 数据) {
-  if (!死亡Ledger?.alive() || !死亡Ledger上下文().chatMetadata?.deathReturnLedger) return;
-  const source=死亡Ledger.noteSettlement(变量);
-  const result=await 死亡Ledger.signReceived(source.index,'normal');
-  if(!result.ok)console.warn('[死亡回归] ledger未提交：'+result.reason);
+  const ctx = 死亡Ledger上下文();
+  if (!死亡Ledger?.alive() || 原生回归路径(ctx, window.top.document)
+      || !['死亡', '感染转化'].includes(数据?.主角?.生命状态)) return;
+  const 楼 = ctx.chat.length - 1;
+  if (Number.isFinite(数据.主角.健康) && 数据.主角.健康 <= 0 && !本楼已确认死亡(ctx.chat[楼], 楼)) return;
+  const source = 死亡Ledger.noteSettlement(变量);
+  const result = await 死亡Ledger.signReceived(source.index, 'normal');
+  if (!result.ok) console.warn('[死亡回归] 死亡楼尚未保存：' + result.reason);
   return result;
 }
 死亡Ledger = createProductionLedger({
@@ -1784,10 +2057,223 @@ async function 死亡回归结算(变量, 数据) {
   verifySnapshotProof:proof=>{const fn=取共享接口('死亡回归完整快照证明V1');return typeof fn==='function'&&fn(proof)===true;}
 });
 登记退场(死亡Ledger.dispose);
+const 发送前回归键 = Symbol.for('huoxiaqu.return-on-user-send.v1');
+const 模块规则键 = Symbol.for('rolecard.module-rule-pool.v1');
+function 读取同楼死亡申报(index) {
+  try {
+    const 数 = window.top.document.documentElement[模块规则键]?.readRoundDeathCount?.(index);
+    return Number.isSafeInteger(数) && 数 > 0 ? 数 : 0;
+  } catch { return 0; }
+}
+function 读取当页死亡补报(text) {
+  const result = { 记录: {}, 次数: 0, 确认: false };
+  const body = String(text ?? '').split(/<UpdateVariable\b[^>]*>/iu);
+  if (body.length < 2) return result;
+  const patch = body.at(-1).split(/<\/UpdateVariable>/iu)[0].split(/<JSONPatch\b[^>]*>/iu);
+  if (patch.length < 2) return result;
+  let ops;
+  try { ops = JSON.parse(patch.at(-1).split(/<\/JSONPatch>/iu)[0]); } catch { return result; }
+  return 读取死亡操作(ops);
+}
+function 读取死亡操作(ops) {
+  const result = { 记录: {}, 次数: 0, 确认: false };
+  if (!Array.isArray(ops)) return result;
+  const prefix = '/顶层/死亡回归系统/本次死亡记录';
+  for (const op of ops) {
+    if (op?.op !== 'replace' && op?.op !== 'add') continue;
+    if ((op.path === '/主角/生命状态' || op.path === prefix + '/死亡类型') && ['死亡', '感染转化'].includes(op.value)
+        || op.path === prefix && ['死亡', '感染转化'].includes(op.value?.死亡类型)) result.确认 = true;
+    if (op.path === '/主角/本轮死亡次数') {
+      const n = 合法线号(op.value);
+      if (n != null) result.次数 = n;
+    }
+    for (const key of ['死亡时间', '直接死因', '致伤来源']) {
+      const value = op.path === prefix ? op.value?.[key] : op.path === prefix + '/' + key ? op.value : undefined;
+      if (typeof value === 'string' || key === '致伤来源' && value === null) result.记录[key] = value;
+    }
+  }
+  return result;
+}
+const 旧档回归等待保存 = new WeakMap();
+export function 本楼已确认死亡(row, index, observations = []) {
+  if (!row || row.is_user || row.is_system || !String(row.mes ?? '').trim()) return false;
+  const 正文 = String(row.mes).replace(/<(think[\w~:-]*|analysis|reasoning)(?:\s[^>]*)?>[\s\S]*?<\/\1>/giu, '');
+  if (!正文.replace(/<UpdateVariable\b[^>]*>[\s\S]*?(?:<\/UpdateVariable>|$)/giu, '').replace(/<[^>]+>/gu, '').trim()) return false;
+  const 补报 = 读取当页死亡补报(正文);
+  if (补报.确认 || 补报.次数 > 0 || 读取同楼死亡申报(index) > 0) return true;
+  return observations.some(({ command }) => {
+    if (!command?.full_match) return false;
+    let op;
+    try { op = JSON.parse(command.full_match); } catch { return false; }
+    const 报告 = 读取死亡操作([op]);
+    return 报告.确认 || 报告.次数 > 0;
+  });
+}
+// 恢复时只记住本次标记。真正的回归正文是它之后第一条角色回复。
+let 待播回溯 = null;
+// 只记聊天摘要和正文楼号。重生成、切换候选及重建回归标记不会获得新的播放机会。
+const 本页回归音楼 = new Set();
+function 首次回归正文(键, 楼) {
+  const 项 = 键 + ':' + 楼;
+  if (本页回归音楼.has(项)) return false;
+  本页回归音楼.add(项);
+  try {
+    const 存储 = window.top.localStorage;
+    const 旧 = JSON.parse(存储.getItem(键) || '[]');
+    const 楼号 = Array.isArray(旧) ? 旧 : [];
+    if (楼号.includes(楼)) return false;
+    楼号.push(楼);
+    存储.setItem(键, JSON.stringify(楼号));
+  } catch { /* 禁用本机存储时仍在当前实例内去重 */ }
+  return true;
+}
+function 取消回溯音等待() { 待播回溯 = null; }
+登记退场(取消回溯音等待);
+eventOn('chat_id_changed', 取消回溯音等待);
+eventOn('generation_started', (类型, 选项, 预演) => {
+  if (!待播回溯 || 预演 || 类型 === 'quiet' || 类型 === 'impersonate') return;
+  待播回溯.中止 = false;
+  待播回溯.候选 = null;
+});
+eventMakeFirst('generation_stopped', 生成号 => {
+  if (待播回溯 && !生成号) 待播回溯.中止 = true;
+});
+function 回归音流已完成(流, 楼) {
+  return !流 || (流.messageId === 楼 && 流.isFinished === true &&
+    !流.isStopped && !流.abortController?.signal?.aborted);
+}
+function 观察回归正文(楼, 类型, 已渲染) {
+  const 待 = 待播回溯;
+  if (!待 || 待.中止 || !脚本在任() || 类型 === 'quiet' || 类型 === 'impersonate' || 类型 === 'first_message') return;
+  const ctx = getContext(), 聊 = ctx?.chat;
+  if (聊 !== 待.聊天 || 取聊天标识(ctx) !== 待.聊天名 || 聊[待.序号] !== 待.标记) return 取消回溯音等待();
+  if (!Number.isInteger(楼) || 楼 <= 待.序号 || 楼 !== 聊.length - 1) return;
+  const 回复 = 聊[楼];
+  if (!回复 || 回复.is_user || 回复.is_system) return;
+  for (let i = 待.序号 + 1; i < 楼; i++) {
+    if (!聊[i]?.is_user && !聊[i]?.is_system) return 取消回溯音等待();
+  }
+  // 酒馆在流式报错时也可能发送接收、渲染事件，不能只看事件名称。
+  if (!回归音流已完成(ctx.streamingProcessor, 楼)) { 待.候选 = null; return; }
+  if (!已渲染) {
+    待.候选 = { 回复, 页: 回复.swipe_id ?? 0, 流: ctx.streamingProcessor };
+    return;
+  }
+  const 候选 = 待.候选;
+  if (候选?.回复 !== 回复 || 候选.页 !== (回复.swipe_id ?? 0) || !回归音流已完成(候选.流, 楼)) return;
+  const 正文 = String(回复.mes ?? '')
+    .replace(/<(think[\w~:-]*|analysis|reasoning|UpdateVariable|更新主题|制作单)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1>|$)/giu, '')
+    .replace(/<[^>]+>/gu, '').trim();
+  if (!正文 || 正文 === '...' || 正文 === '…') return;
+  取消回溯音等待();
+  if (首次回归正文(待.音效键, 楼)) void 取共享接口('播放回溯音')?.(待.标记, 待.序号);
+}
+for (const 事件 of ['message_received', 'character_message_rendered']) {
+  eventMakeFirst(事件, (楼, 类型) => {
+    try { 观察回归正文(楼, 类型, 事件 === 'character_message_rendered'); }
+    catch (错误) { console.warn('[死亡回归] 回归正文提示音不可用', 错误?.message); }
+  });
+}
+
+function 发送前提交回归(scope) {
+  const 序号 = scope?.chat?.length;
+  const 结果 = 执行发送前回归(scope);
+  if (!结果) return 结果;
+  return Promise.resolve(结果).then(回执 => {
+    // 等待正文确认也可能返回成功。只有这次恢复写出的新楼可以触发声音。
+    try {
+      const 标记 = scope.chat[序号], ctx = 死亡Ledger上下文();
+      if (回执?.ok === true && 标记?.extra?.回归存档点 === true && 标记.extra.存档点死亡时间 &&
+          脚本在任() && ctx?.chat === scope.chat && ctx.chatMetadata === scope.metadata && 取聊天标识(ctx) === scope.chatId)
+        待播回溯 = { 聊天:scope.chat, 聊天名:scope.chatId, 标记, 序号, 中止:false, 候选:null,
+          音效键:'huoxiaqu.return-story-sound.v1:' + digest(String(scope.chatId)) };
+    } catch (错误) { console.warn('[死亡回归] 回溯音不可用', 错误?.message); }
+    return 回执;
+  });
+}
+function 执行发送前回归(scope) {
+  const ctx = 死亡Ledger上下文(), chat = ctx?.chat, metadata = ctx?.chatMetadata;
+  if (!脚本在任() || !chat || chat !== scope?.chat || metadata !== scope?.metadata || 取聊天标识(ctx) !== scope.chatId) return;
+  const index = chat.length - 1, row = chat[index], page = row?.swipe_id ?? 0;
+  const variable = row?.variables?.[page], state = variable?.stat_data;
+  if (!row || row.is_user || row.is_system || !['死亡', '感染转化'].includes(state?.主角?.生命状态)) return;
+  const text = row.mes;
+  const 本轮申报 = 读取同楼死亡申报(index);
+  const still = () => {
+    const current = 死亡Ledger上下文();
+    return 脚本在任() && current?.chat === chat && current?.chatMetadata === metadata
+      && 取聊天标识(current) === scope.chatId && chat.length === index + 1 && chat[index] === row
+      && !row.is_system && row.mes === text && (row.swipe_id ?? 0) === page && row.variables?.[page] === variable
+      && variable.stat_data === state && 读取同楼死亡申报(index) === 本轮申报;
+  };
+  if (!原生回归路径(ctx, window.top.document)) return 死亡Ledger.restoreDeathOnSend({ index, state, still, roundDeathCount:本轮申报 });
+  if (state.顶层?.开局配置?.是否已开始 !== true) return;
+  if (Number.isFinite(state.主角.健康) && state.主角.健康 <= 0 && !本楼已确认死亡(row, index)) return;
+  return (async () => {
+    if (!still()) return { ok: false, reason: 'RETURN_SEND_SOURCE_CHANGED' };
+    const 待保存 = 旧档回归等待保存.get(row);
+    const 旧档回归发送时戳 = 待保存?.chat === chat && 待保存.metadata === metadata
+      && 待保存.page === page && 待保存.variable === variable && 待保存.state === state
+      && 待保存.text === text && 待保存.count === 本轮申报 ? 待保存.time : Date.now();
+    旧档回归等待保存.set(row, { chat, metadata, page, variable, state, text, count: 本轮申报, time: 旧档回归发送时戳 });
+    const 投影 = { ...ctx, chat: _.cloneDeep(chat), chatMetadata: _.cloneDeep(metadata), 旧档回归发送时戳 };
+    const staged = 投影.chat[index].variables[page];
+    const 补报 = 读取当页死亡补报(text);
+    const 回归 = staged.stat_data.顶层?.死亡回归系统;
+    if (回归 && Object.keys(补报.记录).length) {
+      const 旧录 = 回归.本次死亡记录;
+      const 承接旧录 = 旧录?.本次轮回次数 > 0 && _.isEqual(旧录, 读取旧档前序状态(chat, index)?.顶层?.死亡回归系统?.本次死亡记录);
+      回归.本次死亡记录 = 承接旧录 ? 补报.记录 : { ...补报.记录, ...旧录 };
+    }
+    死亡Ledger.withProjection(投影, () => 死亡回归投影(staged, staged.stat_data, true, 本轮申报 || 补报.次数));
+    const marker = 投影.chat[index + 1];
+    if (投影.chat.length !== index + 2 || marker?.extra?.回归存档点 !== true || !marker.extra.存档点死亡时间)
+      return { ok: false, reason: 'RETURN_SEND_MARKER_NOT_INSERTED' };
+    const restoredFloors = matchReturnContextFloors(chat, marker.extra.huoxiaquReturnContext)
+      .filter(({ row: floor }) => floor.is_system).map(({ index: floorIndex }) => floorIndex);
+    const expectedMarker = JSON.parse(JSON.stringify(marker));
+    const saved = await 写卡保存确认({
+      取上下文: 死亡Ledger上下文,
+      根窗口: 检查点根窗口(),
+      仍有效: still,
+      准备(records) {
+        records[0].chat_metadata = 投影.chatMetadata;
+        for (const floorIndex of restoredFloors) records[floorIndex + 1].is_system = false;
+        records.push(expectedMarker);
+      },
+      验证历史恢复: records => records.length === index + 3 && _.isEqual(records.at(-1), expectedMarker),
+      提交(records) {
+        const now = 死亡Ledger上下文(), publishedMarker = records.at(-1);
+        检查点同步叶(metadata, records[0].chat_metadata);
+        for (const floorIndex of restoredFloors) chat[floorIndex].is_system = false;
+        chat.push(publishedMarker);
+        旧档回归等待保存.delete(row);
+        try {
+          now.addOneMessage?.(publishedMarker);
+          for (let i = chat.length - 1; i > index + 1; i--) if (chat[i] === publishedMarker) chat.splice(i, 1);
+          for (const floorIndex of restoredFloors) {
+            for (const node of window.top.document.querySelectorAll('#chat > .mes[mesid="' + floorIndex + '"]'))
+              node.setAttribute('is_system', 'false');
+          }
+          if (restoredFloors.length) now.swipe?.refresh?.();
+        } catch (error) {
+          console.warn('[死亡回归] 已保存回归，当前界面刷新失败：' + String(error?.message || error));
+        }
+      },
+    });
+    return saved.confirmed === true ? { ok: true } : { ok: false, reason: saved.reason || 'RETURN_SEND_NOT_CONFIRMED' };
+  })();
+}
+const 发送前回归宿主 = window.top || window;
+发送前回归宿主[发送前回归键] = 发送前提交回归;
+登记退场(() => {
+  if (发送前回归宿主[发送前回归键] === 发送前提交回归) delete 发送前回归宿主[发送前回归键];
+});
 桥注册('死亡回归Ledger开局V1',死亡Ledger.opening);
 桥注册('死亡回归开场白创建V1',死亡Ledger.createOpeningMessage);
 桥注册('死亡回归开局重选V1',死亡Ledger.reselectOpening);
 桥注册('死亡回归Ledger实例V1',()=>死亡Ledger);
+桥注册('本楼已确认死亡',本楼已确认死亡);
 桥注册('死亡回归完整快照证明V1',死亡Ledger.verifyCompleteSnapshot);
 桥注册('死亡回归Ledger上下文V1',死亡Ledger.readProjectionContext);
 桥注册('死亡回归Ledger来源租约V1',死亡Ledger.acquireSourceLease);
@@ -1807,8 +2293,9 @@ async function 死亡回归结算(变量, 数据) {
 // 手动重roll/持久化楼层回写兜底：merged runtime 是唯一权威。
 // 仅读取当前聊天末楼的已提交 active-page variables；不监听 standalone，不创建第二套结算器。
 eventOn((typeof tavern_events !== 'undefined' && tavern_events.MESSAGE_UPDATED) || 'message_updated', async index => {
+  if (!脚本在任()) return;
   const ctx = 取上下文(), chat = ctx?.chat;
-  if (!脚本在任() || !Array.isArray(chat) || index !== chat.length - 1) return;
+  if (!脚本在任() || !ctx?.chatMetadata?.deathReturnLedger || !Array.isArray(chat) || index !== chat.length - 1) return;
   const row = chat[index], page = row?.swipe_id ?? 0;
   const variables = row?.variables?.[page], data = variables?.stat_data;
   if (!row || row.is_user === true || !variables
@@ -1818,12 +2305,13 @@ eventOn((typeof tavern_events !== 'undefined' && tavern_events.MESSAGE_UPDATED) 
     try { proof = 死亡Ledger.readLiveSourceProof(index); } catch { return; }
     if (proof.isSystem || proof.isUser) return;
   }
+
   const target = 检查点捕获(variables);
-  if (!target?.仍有效?.() || target.楼 !== row || target.楼号 !== index || target.页 !== page) return;
-  // VARIABLE_UPDATE_ENDED 可能已先结算；正式函数内部的死亡事件/记录闩锁负责幂等。
-  await 死亡回归结算(variables, data, target);
+  if (!target?.仍有效() || target.楼 !== row || target.楼号 !== index || target.页 !== page) return;
+  await 死亡回归结算(variables, data);
 });
 eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_UPDATE_ENDED) || 'mag_variable_update_ended', async (变量, 旧变量) => {
+  if (!脚本在任()) return;
   if (检查点在途()) return;
   const 定时入口=取共享接口('死亡回归定时结算入口V1');
   const 定时桥=(window.top||window).deathReturnTimedInputV1;
@@ -1833,9 +2321,14 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
   }
   const 检查点目标 = 检查点捕获(变量, 旧变量);
   // The timed private bridge above owns authenticated assistant Yt shadows.
-  // A passive user Yt clone is not a native settlement object; never mutate it
-  // or pass it to the strict owner before the original MVU write publishes it.
-  if (!检查点目标 || 检查点目标.值 !== 变量) {console.info('[死亡回归] NON_NATIVE_SETTLEMENT_SOURCE');return {ok:false,code:'NON_NATIVE_SETTLEMENT_SOURCE'};}
+  // A passive user Yt clone is not a native settlement object; accept an equal
+  // persisted envelope, then continue with the canonical chat-floor object.
+  if (!检查点目标) {console.info('[死亡回归] NON_NATIVE_SETTLEMENT_SOURCE');return {ok:false,code:'NON_NATIVE_SETTLEMENT_SOURCE'};}
+  if (检查点目标.值 !== 变量) {
+    try { if (!_.isEqual(检查点目标.值, 变量)) {console.info('[死亡回归] NON_NATIVE_SETTLEMENT_SOURCE');return {ok:false,code:'NON_NATIVE_SETTLEMENT_SOURCE'};} }
+    catch { console.info('[死亡回归] NON_NATIVE_SETTLEMENT_SOURCE'); return {ok:false,code:'NON_NATIVE_SETTLEMENT_SOURCE'}; }
+    变量 = 检查点目标.值;
+  }
   if (!脚本在任()) return; // 热重载：旧实例已退场
   void 桥接Mvu(); // 对象类全局晚就位时自愈：插楼后的 Mvu 写回/回读不能永久失效
   const 数据 = _.get(变量, 'stat_data');
@@ -1857,7 +2350,12 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
   数据.顶层.死亡回归系统 = 数据.顶层.死亡回归系统 || {};
   // 0. 基线覆盖防御：当前楼 检查点队列/激活下标/时间线 被清成默认时，先从旧变量恢复（旧队列非空才恢复）
   try {
-    const 旧顶 = _.get(旧变量, 'stat_data.顶层');
+    const 旧档 = 原生回归路径(事件ctx, window.top.document);
+    const 旧档前序 = 旧档 && 检查点目标.楼.is_system !== true
+      ? 读取旧档前序状态(检查点目标.chat, 检查点目标.楼号) : null;
+    const 前序死次 = 合法线号(旧档前序?.主角?.死亡次数);
+    if (前序死次 != null) 数据.主角.死亡次数 = 前序死次;
+    const 旧顶 = 旧档前序?.顶层 ?? _.get(旧变量, 'stat_data.顶层');
     const 旧回归 = 旧顶?.死亡回归系统;
     const 现回归 = 数据.顶层.死亡回归系统;
     // 「本楼是基线覆盖产物」的判据＝检查点队列被清成默认（空）。只有这种楼层才允许用旧值/持久块反灌
@@ -1867,6 +2365,8 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
     if (旧回归 && 现回归) {
       const 旧有 = (Array.isArray(旧回归.检查点队列) ? 旧回归.检查点队列.some(x => !!x) : !!旧回归.检查点队列);
       if (现空 && 旧有) 现回归.检查点队列 = JSON.parse(JSON.stringify(旧回归.检查点队列));
+      if (现回归.已回溯存档 === undefined && Array.isArray(现回归.检查点队列))
+        retainReturnedCheckpointNumbers(现回归, 旧回归.已回溯存档);
       if (现空) {
         if ((Number(现回归.当前激活存档下标) || 0) === 0 && (Number(旧回归.当前激活存档下标) || 0) > 0) 现回归.当前激活存档下标 = 旧回归.当前激活存档下标;
         if (!现回归.本次死亡记录 && 旧回归.本次死亡记录) 现回归.本次死亡记录 = JSON.parse(JSON.stringify(旧回归.本次死亡记录));
@@ -1885,10 +2385,9 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
       }
       if (!现派.回归记忆提示 && 旧派.回归记忆提示) 现派.回归记忆提示 = 旧派.回归记忆提示;
     }
-    // 死亡次数/连续窗口/激活下标 会话持久（快照块）：新楼被基线初始化成 0/空 时恢复（防删除标记楼/重roll 后死亡次数归零重来）
-    const 持久块 = 取后端(变量);
+    const 持久块 = 旧档 ? 旧档前序?.顶层?.死亡回归系统 : 取后端(变量);
     if (持久块 && 现回归) {
-      if ((Number(数据.主角?.死亡次数) || 0) === 0 && Number(持久块.死亡次数) > 0) 数据.主角.死亡次数 = Number(持久块.死亡次数);
+      if (!旧档 && (Number(数据.主角?.死亡次数) || 0) === 0 && Number(持久块.死亡次数) > 0) 数据.主角.死亡次数 = Number(持久块.死亡次数);
       if (现空 && !现回归.连续死亡窗口截止时间 && 持久块.连续死亡窗口截止时间) 现回归.连续死亡窗口截止时间 = 持久块.连续死亡窗口截止时间;
       if (现空 && (Number(现回归.当前激活存档下标) || 0) === 0 && Number(持久块.当前激活存档下标) > 0) 现回归.当前激活存档下标 = Number(持久块.当前激活存档下标);
     }
@@ -1915,15 +2414,3 @@ eventOn((typeof Mvu !== 'undefined' && Mvu && Mvu.events && Mvu.events.VARIABLE_
 export { 检查点初始化, 死亡回归结算, 应用快照恢复, 队列自检, 队列重整, 窗口状态检查, 写入存档楼层, 读取存档楼层, 释放存档楼层, 提取场景摘要, 插入回归标记楼层, 重建初始档, 写死亡日志 };
 
 export function readMergedDeathRuntime(){return {ledger:死亡Ledger,isAlive:脚本在任,context:死亡Ledger上下文,bridge:取共享接口,register:桥注册,checkpoint:检查点事务,confirmNative:写卡保存确认,captureCheckpoint:检查点捕获,journal:随机排期日志事务,scheduleBatch:随机目标批事务,projectRestore:死亡回归投影};}
-
-async function 确认缓慢死亡回归(变量, 票) {
-  const ctx = 取上下文(), chat = ctx?.chat;
-  if (!脚本在任() || !票 || !Array.isArray(chat) || 票.楼 !== chat.length - 1 || 取聊天标识(ctx) !== 票.聊天 || (chat[票.楼]?.swipe_id ?? 0) !== 票.页) return false;
-  const 页值 = chat[票.楼]?.variables?.[票.页];
-  if (!页值 || JSON.stringify(页值) !== JSON.stringify(变量)) return false;
-  const 数据 = 变量?.stat_data, 派 = 数据?.顶层?._派生;
-  if (数据?.主角?.生命状态 !== '死亡' || 派?.时间线状态?.当前序号 !== 票.线 ||
-      !(派.$剧情通知?.事件 || []).some(e => e?.类型 === '缓慢死亡' && e.已交付 === true && e.聊天 === 票.聊天 && e.线 === 票.线 && 票.身份.includes(e.身份))) return false;
-  const 回 = await 死亡回归结算(变量, 数据);
-  return 回?.ok === true && 回?.confirmed === true;
-}

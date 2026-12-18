@@ -1,3 +1,5 @@
+const 联合入口有效 = globalThis.window?.[Symbol.for('huoxiaqu.runtime-frame-current.v1')];
+if (联合入口有效 && !联合入口有效()) throw Error('CARD_RUNTIME_RETIRED');
 // ============================================================
 // 开局初始化脚本（独立交付 · 单独导入 · 与冷代码结算脚本、死亡回归存读档脚本同时启用）
 // 职责：读取 顶层.开局配置 + _派生.开局确认 → 投影展开（难度/路线/性别/时间天气
@@ -52,7 +54,21 @@ function 登记退场(函数) { try { if (typeof 函数 === 'function') 退场�
 function 候选表() { try { const 书 = 热重载书; let 表 = 书[热重载键名 + '__候选']; if (!Array.isArray(表)) 表 = 书[热重载键名 + '__候选'] = []; return 表; } catch (e) { return []; } }
 // 在任判定（fail-closed）：自己是候选表里最后一个「未销毁」的候选才算在任；查不到自己 → 不在任。
 // 已销毁的实例永不复位（其 pagehide 之后恒为 false，迟到心跳/异步续体同样拿不到资格）。
+const 本卡仍在前台 = (() => {
+  const 上下文 = () => window.top?.SillyTavern?.getContext?.();
+  const 初始 = 上下文();
+  const 编号 = 初始?.characterId, 头像 = 初始?.characters?.[编号]?.avatar, 群组 = 初始?.groupId ?? null;
+  return () => {
+    try {
+      const 当前 = 上下文();
+      if (!当前 || (当前.groupId ?? null) !== 群组) return false;
+      return 头像 ? 当前.characters?.[当前.characterId]?.avatar === 头像 : 当前.characterId === 编号;
+    } catch { return false; }
+  };
+})();
 function 脚本在任() {
+  if (联合入口有效 && !联合入口有效()) return false;
+  if (!本卡仍在前台()) return false;
   if (本脚本已销毁) return false;
   try {
     const 表 = 候选表();
@@ -375,7 +391,8 @@ function 重建初始检查点(变量, 数据) {
   //   下一次 检查点初始化 拿它建初始档 → 死亡回归恢复到没有开局物品（难度/路线/性别/出生地同样是展开前的）的初始档
   const 释放 = 取共享接口('释放存档楼层');
   队列.forEach(q => { if (q && q.存档楼层号 != null && typeof 释放 === 'function') 释放(变量, q.存档楼层号); });
-  回归.检查点队列 = [null, null, null];
+  回归.检查点队列 = Array(7).fill(null);
+  delete 回归.已回溯存档;
   // 重建初始档：作废展开前记录的旧开局快照，以当前（已展开）全量状态重建；存读档未启用时留空，其首次触发自动以当前状态记录（自愈）
   const 重建 = 取共享接口('重建初始档') || 取共享接口('检查点初始化');
   if (typeof 重建 === 'function') 重建(变量, 数据);

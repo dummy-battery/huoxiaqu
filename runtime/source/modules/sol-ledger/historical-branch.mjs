@@ -62,7 +62,10 @@ export function prepareBranchBirth(message,metadata,ledger){
  const pending=metadata[KEY]?.pending;if(!pending||message.is_user)return null;verifyBranchStore(metadata,ledger);insist(ledger.frontierUid===metadata[KEY].roots[pending.base].frontierUid&&!message.extra?.[ID_KEY],'branch-birth-prefix-unproven');
  const family=metadata[KEY].families[pending.familyId],body=message.mes,state=message.variables?.[message.swipe_id??0]??{},info=clone(message.extra??{});
  const rows=family.versions.map(v=>familyRow(metadata[KEY],v));message.swipes=rows.map(m=>m.mes);message.variables=rows.map(m=>clone(m.variables?.[m.swipe_id??0]??{}));message.swipe_info=rows.map(m=>clone(m.swipe_info?.[m.swipe_id??0]??{extra:m.extra??{}}));
- message.swipe_id=pending.page;message.swipes.push(body);message.variables.push(state);message.swipe_info.push({extra:info});return clone(pending);
+ message.swipe_id=pending.page;
+ // 只供新回复第一次结算读取，签名提交后 pending 即被清除。
+ if(pending.photoSourceKey)Object.defineProperty(message,Symbol.for('huoxiaqu.album-source.v1'),{value:{page:pending.page,source:family.versions.findIndex(v=>v.key===pending.photoSourceKey)},configurable:true});
+ message.swipes.push(body);message.variables.push(state);message.swipe_info.push({extra:info});return clone(pending);
 }
 export function attachBranchBase(records,ledger,source,base,pending=null){
  if(!base||source.isUser&&base.kind!=='native-delete-prefix'||source.parentUid!==base.frontierUid||base.chatId!==ledger.chatId)return false;insist(hash(base.records)===base.digest,'branch-base-memory-changed');
@@ -86,7 +89,7 @@ export function prepareHistoricalBranch(records,{targetUid,selectedRevision,sele
  const selectedVersions=family.versions.filter(v=>sourceLineage(store,v.key)===sourceLineage(store,key));insist(selectedVersions.length===1,'branch-selected-lineage-ambiguous');Object.assign(selectedVersions[0],{key,uid:source.uid,revision:source.revision,swipeId:source.swipeId,root:oldRoot});store.archived[branchId]={id:branchId,readOnly:true,root:oldRoot,familyId:family.id,selected:key};
  let next,selected=null;
  if(mode==='select'){insist(Number.isSafeInteger(targetPage)&&targetPage>=0&&targetPage<family.versions.length,'branch-selected-page-unproven');selected=family.versions[targetPage];next=readRoot(store,selected.root);fillCertifiedSwipes(next,store,family,selected);}
- else {insist(mode==='regenerate','branch-operation-invalid');next=readRoot(store,entry.base);insist(next[0].chat_metadata[LEDGER_KEY].frontierUid===source.parentUid,'branch-base-prefix-changed');store.pending={familyId:family.id,page:family.versions.length,base:entry.base,storyUid:source.storyUid??source.uid};}
+ else {insist(mode==='regenerate','branch-operation-invalid');next=readRoot(store,entry.base);insist(next[0].chat_metadata[LEDGER_KEY].frontierUid===source.parentUid,'branch-base-prefix-changed');store.pending={photoSourceKey:key,familyId:family.id,page:family.versions.length,base:entry.base,storyUid:source.storyUid??source.uid};}
  const nm=next[0].chat_metadata,nl=nm[LEDGER_KEY];nm[KEY]=store;nl.branchStoreDigest=hash(store);nl.revision=l.revision+1;nl.receipt={confirmed:true,layer:'server-readback',batchId,digest:ledgerDigest(nl)};verifyBranchStore(nm,nl);checkSnapshot(snapshotBranch(next),nl.chatId);
  return {records:next,archivedBranchId:branchId,baseFrontierUid:nl.frontierUid,targetUid,selectedKey:selected?.key??null,mode,expected:canonicalNativeRecords(next)};
 }

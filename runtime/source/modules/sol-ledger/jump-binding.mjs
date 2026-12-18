@@ -48,6 +48,8 @@ export function verifyJumpRestoreProjection({archive,archived,restored}) {
  insist(restored.顶层.时间===archived.顶层.时间&&jump?.跳跃状态==='未跳跃'&&jump.目标时间===null&&jump.跳跃前时间===null
   &&jump.跳跃分钟数===0&&jump.可安全跳跃至===null&&jump.跳跃打断原因===null&&same(jump.跳跃前位置快照,{})&&same(jump.限制因素列表,[])&&jump.最小限制因素==='','old-jump-restore-reset-unproven');
  insist(binding.target.actions.every(a=>empty(at(restored,a.path))),'consumed-jump-action-resurrected');
+ const derived=restored.顶层?._派生;
+ insist(!derived?.跳跃补给&&!derived?.本轮睡眠&&!derived?.跳跃稳定水源,'consumed-jump-intent-resurrected');
  // Feed is already part of the archived inventory/nutrition tree. Restoring
  // neither calls feeding nor transfers old intent into a new timeline.
  insist(same(restored.主角.背包,archived.主角.背包)&&restored.主角.能量===archived.主角.能量&&restored.主角.水分===archived.主角.水分

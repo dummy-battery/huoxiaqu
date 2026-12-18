@@ -4,17 +4,24 @@ import {deriveModuleContacts} from './module-derived-contacts.mjs';
 import {readModuleSourceInput} from './module-input-receipts.mjs';
 import {createOpeningMessageLifecycle} from './opening-message-lifecycle.mjs';
 import {pruneReplay} from './replay.mjs';
-import {makeBatchScheduleTransition,verifyScheduleSourceProjection} from './schedule-batch.mjs';
+import {makeBatchScheduleTransition,retireCheckpointArchive,verifyScheduleSourceProjection} from './schedule-batch.mjs';
 import {encodeNativeRecords,canonicalNativeRecords,canonicalNativeOwnerReadbackRecords,canonicalHostSnapshot,syncNativeHost} from '../sol-save/cold-candidate/native-chat-codec.mjs';
 import {randomSecond,gameTime,seconds} from '../sol-bugs/random-candidate/random-scheduler.mjs';
 import {bindProductionNotificationOwnerFacade,createLedgerOwner} from '../../../../joint/owner.mjs';
 import {captureRegenerate,applyRegenerate,prepareRegenerateUndo} from './regenerate.mjs';
-import {clone,canonical,digest,messageProof,completeAliveState,LEDGER_KEY,ID_KEY,appendMessage,appendArchive,ledgerDigest,validateLedger} from './ledger.mjs';
+import {clone,canonical,digest,messageProof,completeAliveState,LEDGER_KEY,ID_KEY,appendMessage,appendArchive,ledgerDigest,validateLedger,validTime} from './ledger.mjs';
 import {slowDeathAwaitingNarrative,completeOrdinaryState} from './ledger.mjs';
 import {validPlan} from '../sol-bugs/random-candidate/random-scheduler.mjs';
 import {makeScheduleTransition} from './snapshot-transition.mjs';
 import {createCompleteSnapshotVerifier} from './complete-snapshot.mjs';
 import {verifyJumpRestoreProjection} from './jump-binding.mjs';
+import {CHECKPOINT_CAPACITY,checkpointQueue,isCheckpointQueue} from './checkpoint-queue.mjs';
+
+function expandOpeningCheckpointSlots(state) {
+  const system=state?.顶层?.死亡回归系统;
+  const queue=system?.检查点队列;
+  if(isCheckpointQueue(queue)&&queue.length<CHECKPOINT_CAPACITY)system.检查点队列=checkpointQueue(queue);
+}
 
 export function verifyReturnContinueReadback(records, contract) {
   try {
@@ -41,12 +48,58 @@ export function verifyReturnContinueReadback(records, contract) {
 }
 
 const sync=syncNativeHost;
+function verifyNewOpeningSource(g,ctx) {
+  const current=ctx.chatMetadata?.[LEDGER_KEY];
+  return g?.kind==='new-opening-confirmation'&&g.priorStarted===false&&g.chat===ctx.chat
+    &&g.variable===ctx.chat[g.index]?.variables?.[ctx.chat[g.index]?.swipe_id??0]
+    &&ctx.chat.length>0&&!ctx.chat.some(m=>m.is_user)
+    &&ctx.chat.slice(1).every(m=>m.is_system&&m.extra?.回归存档点===true)
+    &&(!current||g.replacesLedger===current&&current.genesis?.kind==='new-opening-confirmation'
+      &&!current.pendingNarrative&&Array.isArray(current.records)
+      &&current.records.every(r=>!r.isUser&&['checkpoint','ordinary'].includes(r.kind)));
+}
+
 export function createProductionLedger({host,element,getContext,isAlive,confirm,on,onFirst,pagehide,projectRestore,projectOpening,render,replayDependencies:initialReplayDependencies=null}) {
   let projection=null,external=null,owner,replayDependencies=initialReplayDependencies;
   const openingTickets=new WeakMap();
   const snapshots=createCompleteSnapshotVerifier({getOwner:()=>owner,getContext,host,persistScheduleJournal});
   const verifySnapshotProof=snapshots.verify;
   const uuid=prefix=>prefix+':'+host.crypto.randomUUID();
+  function retireWindowCheckpoints({ledger,source,beforeRecord,cutoff,dropped,slot,priorSlot=slot}) {
+    const retired=dropped.filter(Boolean).map(q=>{
+      const key='档'+q.存档楼层号,tree=priorSlot.快照[key];
+      const archive=ledger.archives.find(a=>!a.retirement&&(!a.scheduleRetention||a.scheduleRestore)&&a.stateRef.key===key);
+      if(!archive||!tree||archive.stateRef.digest!=='sha256:'+digest(canonical(tree)))throw Error('checkpoint-window-archive-source-unproven');
+      return archive;
+    });
+    source.checkpointWindowClosure={version:1,baseline:{uid:beforeRecord.uid,revision:beforeRecord.revision},
+      cutoff,archives:retired.map(a=>a.archiveId)};
+    for(const archive of retired){
+      delete slot.快照[archive.stateRef.key];
+      retireCheckpointArchive(archive,{version:1,kind:'death-window-eviction',sourceUid:source.uid,sourceRevision:source.revision});
+    }
+    return true;
+  }
+  function closeCheckpointWindow({records,ctx,ledger,source,state,previousVersion=null}) {
+    const after=state.顶层.死亡回归系统;
+    if(after?.连续死亡窗口截止时间!==null||after.当前激活存档下标!==0||source.checkpointWindowClosure)return false;
+    const beforeRecord=previousVersion?.record??ledger.records.find(r=>r.uid===source.parentUid);
+    const returnEvent=ledger.records.find(r=>r.uid===beforeRecord?.stateReturnUid);
+    const priorMessage=ctx.chat.find(m=>m.extra?.[ID_KEY]?.uid===(beforeRecord?.stateSourceUid??beforeRecord?.restoreSourceUid??returnEvent?.restoreSourceUid));
+    const before=previousVersion?.state??priorMessage?.variables?.[priorMessage.swipe_id??0]?.stat_data;
+    const system=before?.顶层?.死亡回归系统, cutoff=system?.连续死亡窗口截止时间, active=system?.当前激活存档下标;
+    if(!Number.isSafeInteger(active)||active<0||!validTime(cutoff)||source.gameTime<cutoff)return false;
+    const queue=system.检查点队列;
+    if(!isCheckpointQueue(queue)||active>=queue.length||active>0&&!queue[active]
+      ||'sha256:'+digest(canonical(before))!==(beforeRecord.stateRevision??beforeRecord.revision)
+      ||canonical(after.检查点队列)!==canonical(checkpointQueue(queue.slice(active))))
+      throw Error('checkpoint-window-closure-projection-unproven');
+    const slot=records[0].chat_metadata.死亡回归存档;
+    if(!retireWindowCheckpoints({ledger,source,beforeRecord,cutoff,dropped:queue.slice(0,active),slot}))return false;
+    slot.连续死亡窗口截止时间=null;
+    slot.当前激活存档下标=0;
+    return true;
+  }
   async function persistScheduleJournal({session,endpoint,value}) {
     if(!session.current()||!owner.alive())return {ok:false,reason:'schedule-journal-owner-expired'};
     const ctx=getContext(),index=ctx.chat.length-1,lease=owner.acquireSourceLease(index),birth=owner.birth(index);
@@ -58,6 +111,7 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
       if(!existing)api.sign(index,endpoint.state,endpoint.state.顶层._派生.时间线状态.当前序号,'ordinary',birth.eventId);
       else if(existing.stateRevision!=='sha256:'+digest(canonical(endpoint.state)))throw Error('schedule-journal-endpoint-changed');
       const source=api.ledger.records.find(r=>r.uid===lease.uid);
+      closeCheckpointWindow({records:api.records,ctx,ledger:api.ledger,source,state:endpoint.state});
       prepareRegenerateUndo({records:api.records,ctx,ledger:api.ledger,source,saveSchedulePrefix:true});
       api.records[0].chat_metadata.死亡回归存档.随机排期=clone(value);
       api.ledger.scheduleJournalDigest='sha256:'+digest(canonical(value));
@@ -68,27 +122,42 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
     if(projection)throw Error('nested-projection');projection=ctx;
     try{return fn();}finally{projection=null;}
   }
-  // Called by the copied random restore source. Shape validity alone is insufficient.
-  function verifyRestoreSchedule(plan,snapshot) {
+  function archiveRestoreJournal(archive,snapshot) {
+    const plan=snapshot?.顶层?.死亡回归系统?.随机排期;
+    const binding=archive.completeCertificate?.scheduleBinding;
+    const inherited=binding?.jump&&canonical(plan)===canonical(binding.ticket.nextPlan);
+    if(!validPlan(plan)||(inherited?plan.baseTime>archive.gameTime:plan.baseTime!==archive.gameTime))
+      throw Error('archive-schedule-unproven');
+    const tale=snapshot.顶层.童话事件;
+    const duelDeferred=!!inherited&&plan.targetTime<=archive.gameTime&&(tale?.阶段==='决战'||tale?.绝望童话事件?.阶段==='决战');
+    return {version:1,current:clone(plan),pending:null,duelDeferred};
+  }
+  function readRestoreSchedule(snapshot) {
     try {
-      if(!projection||!validPlan(plan))return false;
+      if(!projection)return null;
       const stateRevision='sha256:'+digest(canonical(snapshot));
       const ctx=getContext(),matches=ctx.chatMetadata[LEDGER_KEY].archives.filter(a=>!a.retirement&&(!a.scheduleRetention
         ||a.scheduleRestore)
-        &&a.stateRef.digest===stateRevision&&a.gameTime===plan.baseTime);
-      if(matches.length!==1)return false;
-      const proof=owner.readCommittedArchive(matches[0].stateRef.key);
-      return canonical(proof.state.顶层.死亡回归系统.随机排期)===canonical(plan);
-    }catch{return false;}
+        &&a.stateRef.digest===stateRevision&&a.gameTime===snapshot.顶层.时间);
+      if(matches.length!==1)return null;
+      const {archive,state}=owner.readCommittedArchive(matches[0].stateRef.key);
+      return archiveRestoreJournal(archive,state);
+    }catch{return null;}
+  }
+  // Called by the copied random restore source. Shape validity alone is insufficient.
+  function verifyRestoreSchedule(plan,snapshot) {
+    const journal=readRestoreSchedule(snapshot);
+    return !!journal&&canonical(journal.current)===canonical(plan);
   }
   const adapter={prepareNativeContinueState({records,index,state}) {
     const sourceLease=owner.acquireSourceLease(index);
     return deriveSceneCards(records,index,state,sourceLease,sourceLease.chatId);
+  },finishNativeContinueState({records,ledger,source,state,previousVersion}) {
+    closeCheckpointWindow({records,ctx:getContext(),ledger,source,state,previousVersion});
   },host,element,getContext,isAlive,mint:uuid,on,onFirst,pagehide,withNativeSaveWindow:(owner,operation,still)=>{const window=element[Symbol.for('death-return-native-chat-save-window.v1')];if(typeof window!=='function')throw Error('native-save-window-provider-required');return window(owner,operation,still);},verifySnapshotProof,captureRegenerate:args=>captureRegenerate({...args,...replayDependencies}),applyRegenerate,onDispose:snapshots.dispose,
     sourceForSigning:(message,index,genesis)=>index===0&&genesis&&Array.isArray(message.swipes)&&Number.isSafeInteger(message.swipe_id)
       ?{...message,mes:message.swipes[message.swipe_id]}:message,
-    verifyGenesis:(g,ctx)=>g.kind==='new-opening-confirmation'&&g.priorStarted===false&&g.chat===ctx.chat&&g.variable===ctx.chat[g.index]?.variables?.[ctx.chat[g.index]?.swipe_id??0]
-      &&ctx.chat.length<=2&&!ctx.chat.some(m=>m.is_user||m.extra?.[ID_KEY])&&ctx.chat.slice(1).every(m=>m.is_system&&m.extra?.回归存档点===true),
+    verifyGenesis:verifyNewOpeningSource,
     async persist({records,still,openingReselect=false,historicalBranch=false}) {
       return await confirm({取上下文:getContext,仍有效:still,根窗口:host,
         允许追加楼层:records.slice(getContext().chat.length+1).map(m=>m.extra?.[ID_KEY]?.uid),
@@ -118,6 +187,7 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
         throw Error('opening-reselect-baseline-unproven');
       const records=encodeNativeRecords([{chat_metadata:ctx.chatMetadata,user_name:'unused',character_name:'unused'},...ctx.chat.slice(0,end)]);
       const md=records[0].chat_metadata;
+      expandOpeningCheckpointSlots(md.开局基线);
       for(const key of [LEDGER_KEY,'死亡回归存档','deathReturnArchiveReplay','deathReturnRegenerateUndo','成就状态','小手机_死亡弹窗','小手机_回归锚点','小手机_更新','小手机_已弹窗','小手机_存档弹窗','小手机_羁绊基线','小手机_内容编辑失败','世界书开关状态'])delete md[key];
       for(const m of records.slice(1)) {
         delete m.extra?.[ID_KEY];
@@ -125,8 +195,8 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
         const variables=m.variables,selected=m.swipe_id??0;
         if(!variables||typeof variables!=='object'||!Number.isSafeInteger(selected)||selected<0)
           throw Error('opening-reselect-variable-pages-unproven');
-        for(const key of Object.keys(variables))if(/^\d+$/.test(key))variables[key]={...variables[key],stat_data:clone(baseline)};
-        variables[selected]={...variables[selected],stat_data:clone(baseline)};
+        for(const key of Object.keys(variables))if(/^\d+$/.test(key))variables[key]={...variables[key],stat_data:clone(md.开局基线)};
+        variables[selected]={...variables[selected],stat_data:clone(md.开局基线)};
       }
       return records;
     },
@@ -182,12 +252,21 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
       if(!state||'sha256:'+digest(canonical(state))!==c.stateRevision)throw Error('user-send-state-source-unproven');
       return {state,timelineId:c.timelineId};
     },
-    async restoreEntry(owner,{index,birth,settlement}) {
+    stageDeathEntry(owner,{index,birth,settlement}) {
+      return owner.transaction(api=>{
+        const row=api.records[index+1],page=row.swipe_id??0;
+        row.variables[page]={...row.variables[page],stat_data:clone(settlement.state)};
+        const ctx=getContext(),source=api.completeSource(index,settlement.state,settlement.clock.timelineId,'death',birth.eventId);
+        closeCheckpointWindow({records:api.records,ctx,ledger:api.ledger,source,state:settlement.state});
+        return source;
+      });
+    },
+    async restoreEntry(owner,{index,settlement,deathUid,still,roundDeathCount}) {
       const ctx=getContext(),pendingCtx={...ctx,chat:encodeNativeRecords([{chat_metadata:ctx.chatMetadata},...ctx.chat]).slice(1),chatMetadata:clone(ctx.chatMetadata)};
       const pending=pendingCtx.chat[index].variables[pendingCtx.chat[index].swipe_id??0];
       const before=canonicalHostSnapshot(ctx.chatMetadata,ctx.chat);
       pending.stat_data=clone(settlement.state);
-      withProjection(pendingCtx,()=>projectRestore(pending,pending.stat_data));
+      withProjection(pendingCtx,()=>projectRestore(pending,pending.stat_data,false,roundDeathCount));
       if(canonicalHostSnapshot(ctx.chatMetadata,ctx.chat)!==before)throw Error('projection-touched-live-state');
       if(pendingCtx.chat.length!==ctx.chat.length+1)throw Error('restore-projection-marker-unproven');
       const marker=pendingCtx.chat.at(-1), restored=marker.variables?.[marker.swipe_id??0]?.stat_data;
@@ -200,24 +279,35 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
       if(canonical(target.archive)!==canonical(archive))throw Error('restore-target-certificate-changed');
       const jumpRestore=verifyJumpRestoreProjection({archive,archived,restored});
       if(ctx.chatMetadata.死亡回归存档?.随机排期){
-        const plan=archived.顶层.死亡回归系统?.随机排期;
-        if(!validPlan(plan)||plan.baseTime!==archive.gameTime
-          ||canonical(restored.顶层.死亡回归系统?.随机排期??null)!==canonical(plan)
-          ||canonical(pendingCtx.chatMetadata.死亡回归存档.随机排期)!==canonical({version:1,current:plan,pending:null,duelDeferred:false}))
+        const journal=archiveRestoreJournal(archive,archived);
+        if(canonical(restored.顶层.死亡回归系统?.随机排期??null)!==canonical(journal.current)
+          ||canonical(pendingCtx.chatMetadata.死亡回归存档.随机排期)!==canonical(journal))
           throw Error('restore-target-readback-schedule-mismatch');
       }
       const returnUid=uuid('return');
       return await owner.transaction(api=>{
-        const death=api.completeSource(index,settlement.state,settlement.clock.timelineId,'death',birth.eventId);
-        api.restore({uid:returnUid,deathUid:death.uid,targetArchiveId:archive.archiveId,restoredState:restored,timelineId,
+        const death=api.ledger.records.find(r=>r.uid===deathUid);
+        if(death?.kind!=='death'||api.ledger.frontierUid!==deathUid||death.stateRevision!=='sha256:'+digest(canonical(settlement.state)))
+          throw Error('return-send-death-frontier-changed');
+        const event=api.restore({uid:returnUid,deathUid:death.uid,targetArchiveId:archive.archiveId,restoredState:restored,timelineId,
           restoreReceipt:{confirmed:true,layer:'server-readback',batchId:api.batchId,archiveId:archive.archiveId,deathUid:death.uid,
             restoredRevision:'sha256:'+digest(canonical(restored)),targetCommit:clone(target.snapshotSaveReceipt),
             ...(jumpRestore.required?{jumpRestoreBindingRevision:'sha256:'+digest(canonical(archive.completeCertificate.jumpRestoreBinding)),jumpRestorePolicy:jumpRestore.restorePolicy}:{})}});
+        const priorSystem=settlement.state.顶层.死亡回归系统,cutoff=priorSystem?.连续死亡窗口截止时间,active=priorSystem?.当前激活存档下标;
+        const deathTime=restored.顶层.死亡回归系统?.本次死亡记录?.死亡时间;
+        if(Number.isSafeInteger(active)&&active>0&&validTime(cutoff)&&(validTime(deathTime)?deathTime:death.gameTime)>cutoff) {
+          const queue=priorSystem.检查点队列,actual=restored.顶层.死亡回归系统?.检查点队列;
+          if(!isCheckpointQueue(queue)||active>=queue.length||!queue[active]||!Array.isArray(actual)
+            ||actual.some(q=>q&&!queue.slice(active).some(before=>before?.存档楼层号===q.存档楼层号)))
+            throw Error('return-window-closure-projection-unproven');
+          retireWindowCheckpoints({ledger:api.ledger,source:event,beforeRecord:death,cutoff,dropped:queue.slice(0,active),
+            slot:api.records[0].chat_metadata.死亡回归存档,priorSlot:ctx.chatMetadata.死亡回归存档});
+        }
+        api.records.at(-1).extra.huoxiaquReturnContext=clone(event.restoreReceipt.visibilityRestore);
         api.signDisplay(api.records.length-2,returnUid);
         return {returnUid,deathUid:death.uid,targetArchiveId:archive.archiveId,jumpRestore};
-      },{prepareBatch:batch=>{
+      },{operationStill:still,prepareBatch:batch=>{
         batch[0].chat_metadata=clone(pendingCtx.chatMetadata);
-        batch[index+1].variables=clone(pendingCtx.chat[index].variables);
         batch.push(clone(marker));
       }});
     }};
@@ -228,14 +318,16 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
     if(matches.length!==1)return {ok:false,reason:'opening-variable-source-not-unique'};
     const index=matches[0],config=variable.stat_data?.顶层?.开局配置;
     if(config?.是否已开始===true||variable.stat_data?.顶层?._派生?.开局确认!==true)return {ok:false,reason:'not-new-opening-confirmation'};
-    const genesis={kind:'new-opening-confirmation',eventId:uuid('opening'),chat:ctx.chat,variable,index,priorStarted:false};
+    const genesis={kind:'new-opening-confirmation',eventId:uuid('opening'),chat:ctx.chat,variable,index,priorStarted:false,replacesLedger:ctx.chatMetadata[LEDGER_KEY]??null};
     if(!adapter.verifyGenesis(genesis,ctx))return {ok:false,reason:'new-opening-source-unproven'};
     const pendingCtx={...ctx,chat:encodeNativeRecords([{chat_metadata:ctx.chatMetadata},...ctx.chat]).slice(1),chatMetadata:clone(ctx.chatMetadata)},pending=pendingCtx.chat[index].variables[pendingCtx.chat[index].swipe_id??0];
     if(typeof replayDependencies?.validateState!=='function')return {ok:false,reason:'opening-schema-validator-unavailable'};
+    expandOpeningCheckpointSlots(pending.stat_data);
+    expandOpeningCheckpointSlots(pendingCtx.chatMetadata.开局基线);
     const normalized=replayDependencies.validateState(pending.stat_data);
     if(normalized?.ok!==true||!normalized.state)return {ok:false,reason:'opening-schema-rejected'};
     pending.stat_data=clone(normalized.state);
-    if(!Object.hasOwn(pendingCtx.chatMetadata,'开局基线')) {
+    if(genesis.replacesLedger||!Object.hasOwn(pendingCtx.chatMetadata,'开局基线')) {
       const baseline=clone(pending.stat_data);
       (baseline.顶层._派生??={}).开局确认=false;
       baseline.顶层._派生.开局初始化结果={成功:false,失败原因:null};
@@ -249,8 +341,7 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
     completeAliveState(archived,1);
     if(archived.顶层.时间!==state.顶层.时间)return {ok:false,reason:'opening-archive-clock-mismatch'};
     let plan=openingTickets.get(variable);
-    if(!plan){const delaySeconds=randomSecond();plan={version:1,id:owner.mint('schedule'),baseTime:state.顶层.时间,targetTime:gameTime(seconds(state.顶层.时间)+delaySeconds),delaySeconds};openingTickets.set(variable,plan);}
-    if(plan.baseTime!==state.顶层.时间)throw Error('opening-reservation-source-time-changed');
+    if(!plan||plan.baseTime!==state.顶层.时间){const delaySeconds=randomSecond();plan={version:1,id:owner.mint('schedule'),baseTime:state.顶层.时间,targetTime:gameTime(seconds(state.顶层.时间)+delaySeconds),delaySeconds};openingTickets.set(variable,plan);}
     state.顶层.死亡回归系统.随机排期=clone(plan);
     (archived.顶层.死亡回归系统??={}).随机排期=clone(plan);
     const slot=pendingCtx.chatMetadata.死亡回归存档;
@@ -265,8 +356,13 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
       api.archive({archiveId:uuid('archive'),createdAfterUid:root.uid,frontierUid:root.uid,timelineId:1,state:archived,
         stateRef:{backend:'死亡回归存档',key,digest:'sha256:'+digest(canonical(archived))},anchor:{type:'whole-message',span:'whole',messageUid:root.uid,revision:root.revision}});
       return {genesisUid:root.uid};
-    },{genesis,prepareBatch:batch=>{batch[0].chat_metadata=clone(pendingCtx.chatMetadata);for(let i=0;i<pendingCtx.chat.length;i++)batch[i+1]=clone(pendingCtx.chat[i]);}});
-    if(committed.ok===true&&committed.confirmed===true)openingMessage.arm(state);
+    },{genesis,prepareBatch:batch=>{batch[0].chat_metadata=clone(pendingCtx.chatMetadata);for(let i=0;i<pendingCtx.chat.length;i++){
+      const row=clone(pendingCtx.chat[i]);
+      delete row.extra?.[ID_KEY];
+      for(const page of row.swipe_info??[])delete page.extra?.[ID_KEY];
+      batch[i+1]=row;
+    }}});
+    if(committed?.ok===true&&committed.confirmed===true)openingMessage.reset();
     return committed;
   }
   function deriveSceneCards(records,index,state,sourceLease,chatId) {
@@ -285,6 +381,21 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
     if(!owner.checkSourceLease(sourceLease))throw Error('scene-derived-source-lease-expired');
     return message.variables[page].stat_data;
   }
+  async function restoreDeathOnSend({index,state,still,roundDeathCount}) {
+    const idle=await owner.waitForOwnerOperation(still);
+    if(idle?.ok!==true||!still())return {ok:false,reason:'return-send-source-changed'};
+    const ctx=getContext();
+    if(slowDeathAwaitingNarrative(state,ctx.getCurrentChatId()))return {ok:true};
+    const ledger=ctx.chatMetadata[LEDGER_KEY],uid=ctx.chat[index]?.extra?.[ID_KEY]?.uid;
+    const death=uid&&ledger?.records.find(r=>r.uid===uid);
+    const revision='sha256:'+digest(canonical(state));
+    if(death?.kind!=='death'||ledger.frontierUid!==uid||ledger.currentState?.sourceUid!==uid||death.stateRevision!==revision)
+      return {ok:false,reason:'return-send-death-not-signed'};
+    try {
+      owner.readLiveSourceProof(index);
+      return await adapter.restoreEntry(owner,{index,settlement:{state,clock:{timelineId:death.timelineId}},deathUid:uid,still,roundDeathCount});
+    }catch(error){return {ok:false,reason:String(error.message)};}
+  }
   async function commitEndpoint({sourceLease,state}) {
     if(!owner.checkSourceLease(sourceLease))return {ok:false,reason:'endpoint-source-lease-expired'};
     try {
@@ -292,9 +403,9 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
       const ctx=getContext(),l=ctx.chatMetadata[LEDGER_KEY],r=l.records.find(r=>r.uid===sourceLease.uid);
       const timelineId=state.顶层?._派生?.时间线状态?.当前序号,birth=owner.birth(sourceLease.index);
       const revision='sha256:'+digest(canonical(state)),dead=['死亡','感染转化'].includes(state.主角?.生命状态);
-      if(dead&&r&&r.stateRevision===revision&&r.kind==='death'&&l.records.some(e=>e.kind==='return'&&e.deathUid===r.uid))
+      if(dead&&r&&r.stateRevision===revision&&r.kind==='death')
         return {ok:true,duplicate:true,confirmed:true,layer:'server-readback',batchId:l.receipt.batchId};
-      if(dead&&!slowDeathAwaitingNarrative(state,ctx.getCurrentChatId()))return await adapter.restoreEntry(owner,{index:sourceLease.index,birth,settlement:{state:clone(state),clock:{timelineId}}});
+      if(dead&&!slowDeathAwaitingNarrative(state,ctx.getCurrentChatId()))return await adapter.stageDeathEntry(owner,{index:sourceLease.index,birth,settlement:{state:clone(state),clock:{timelineId}}});
       completeOrdinaryState(state,timelineId,ctx.getCurrentChatId());
       const chatId=ctx.getCurrentChatId(),continuation=sourceLease.nativeContinuation?owner.readNativeContinue?.():null;
       if(sourceLease.nativeContinuation&&continuation?.index!==sourceLease.index)throw Error('endpoint-native-continue-expired');
@@ -309,7 +420,10 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
         committed=await owner.transaction(api=>{
           if(!owner.checkSourceLease(sourceLease))throw Error('endpoint-source-lease-expired');
           finalState=deriveSceneCards(api.records,sourceLease.index,state,sourceLease,chatId);
-          return api.completeSource(sourceLease.index,finalState,timelineId,'ordinary',birth.eventId);
+          const source=api.completeSource(sourceLease.index,finalState,timelineId,'ordinary',birth.eventId);
+          if(closeCheckpointWindow({records:api.records,ctx,ledger:api.ledger,source,state:finalState}))
+            prepareRegenerateUndo({records:api.records,ctx,ledger:api.ledger,source});
+          return source;
         });
       }
       if(committed.ok===true&&committed.confirmed===true&&committed.layer==='server-readback'){
@@ -397,10 +511,10 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
     if(protocolReceipt){
       const original=producerState??archiveState;
       if(verifySnapshotProof({protocolReceipt:clone(protocolReceipt),state:clone(original),sample,plan,phase:'prepared'})!==true)throw Error('complete-snapshot-proof-unverified');
-      if(canonical(original)!==canonical(archiveState))scheduleTransition=scheduled?makeBatchScheduleTransition({producerState:original,state:archiveState,protocolReceipt,key,ticket})
+      if(scheduled||canonical(original)!==canonical(archiveState))scheduleTransition=scheduled?makeBatchScheduleTransition({producerState:original,state:archiveState,protocolReceipt,key,ticket})
        :makeScheduleTransition({producerState:original,state:archiveState,protocolReceipt,key,liveState:state,slot:records[0].chat_metadata.死亡回归存档});
     }
-    const anchor=protocolReceipt?{type:'exact-snapshot',scope:'point',source:{uid:r.uid,revision:r.revision,swipeId:r.swipeId},protocolReceipt,span}
+    const anchor=protocolReceipt?{type:'exact-snapshot',scope:sample?.kind==='pre-jump-baseline'?'pre-jump':'point',source:{uid:r.uid,revision:r.revision,swipeId:r.swipeId},protocolReceipt,span}
       :{type:'whole-message',span:'whole',messageUid:r.uid,revision:r.revision};
     const frontier=protocolReceipt?span.beforeUid:r.uid;
     const archive={archiveId:uuid('archive'),createdAfterUid:r.uid,frontierUid:frontier,timelineId,state:archiveState,
@@ -408,7 +522,7 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
       commitOrder:{ledgerRevision:ledger.revision+1,batchId:archiveBatchId},
       stateRef:{backend:'死亡回归存档',key,digest:'sha256:'+digest(canonical(archiveState))},anchor};
     if(protocolReceipt)archive.completeCertificate=snapshots.issue({sample,plan,archive,producerState:producerState??archiveState,sourceState:state,scheduleBinding});
-    if(sample){const recipe=snapshots.readReplay(sample);archive.replayRevision='sha256:'+digest(canonical(recipe));
+    if(sample&&sample.kind!=='pre-jump-baseline'){const recipe=snapshots.readReplay(sample);archive.replayRevision='sha256:'+digest(canonical(recipe));
       const metadata=records[0].chat_metadata;metadata.deathReturnArchiveReplay??={version:2,entries:{}};metadata.deathReturnArchiveReplay.entries[archive.archiveId]=recipe;}
     appendArchive(ledger,archive);archiveIds.push(archive.archiveId);
     }
@@ -416,8 +530,7 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
       const evicted=ledger.archives.find(a=>!a.retirement&&(!a.scheduleRetention||a.scheduleRestore)&&a.stateRef.key===eviction.key);
       const by=ledger.archives.find(a=>archiveIds.includes(a.archiveId)&&a.stateRef.key===eviction.byKey);
       if(!evicted||!by)throw Error('schedule-eviction-certificate-missing');
-      if(evicted.scheduleRestore){(evicted.scheduleRetentionHistory??=[]).push({retention:clone(evicted.scheduleRetention),restore:clone(evicted.scheduleRestore)});delete evicted.scheduleRestore;}
-      evicted.scheduleRetention={version:1,kind:'three-slot-eviction',byArchiveId:by.archiveId,batchId:scheduleBatch.batchId};
+      retireCheckpointArchive(evicted,{version:1,kind:'checkpoint-queue-eviction',byArchiveId:by.archiveId,batchId:scheduleBatch.batchId});
     }
     prepareRegenerateUndo({records,ctx,ledger,source:r});
     if(ledger.scheduleJournalDigest)ledger.scheduleJournalDigest='sha256:'+digest(canonical(records[0].chat_metadata.死亡回归存档.随机排期));
@@ -484,7 +597,7 @@ export function createProductionLedger({host,element,getContext,isAlive,confirm,
       return {...result,snapshotSaveReceipt:receipts.at(-1),snapshotSaveReceipts:receipts,consumedTargetArchiveIds:clone(staged.archiveIds),retainedTargetCount:receipts.length};
     } catch(e){return {ok:false,reason:String(e.message),actualCommitted:true};}
   }
-  const facade={...owner,configureReplayDependencies:value=>{replayDependencies=value;},openColdRequest:snapshots.openRequest,recoverScheduledTargets:snapshots.recoverScheduledTargets,createColdProviderBatch:snapshots.createProviderBatch,readJumpRestoreBinding:snapshots.readJumpRestoreBinding,verifyCompleteSnapshot:verifySnapshotProof,opening,createOpeningMessage:openingMessage.send,commitEndpoint,verifyRestoreSchedule,prepareCheckpoint,prepareCheckpoints,checkCheckpointPublication,acceptCheckpoint,noteCheckpointSaveFailure,reconcileCheckpointSave,cancelCheckpoint:()=>{if(external?.unknown)return;external=null;owner.cancelExternalBatch();},
+  const facade={...owner,configureReplayDependencies:value=>{replayDependencies=value;},openColdRequest:snapshots.openRequest,recoverScheduledTargets:snapshots.recoverScheduledTargets,createColdProviderBatch:snapshots.createProviderBatch,readJumpRestoreBinding:snapshots.readJumpRestoreBinding,verifyCompleteSnapshot:verifySnapshotProof,opening,createOpeningMessage:openingMessage.send,commitEndpoint,restoreDeathOnSend,verifyRestoreSchedule,readRestoreSchedule,prepareCheckpoint,prepareCheckpoints,checkCheckpointPublication,acceptCheckpoint,noteCheckpointSaveFailure,reconcileCheckpointSave,cancelCheckpoint:()=>{if(external?.unknown)return;external=null;owner.cancelExternalBatch();},
     readProjectionContext:()=>projection,withProjection};
   return bindProductionNotificationOwnerFacade(owner,Object.freeze(facade));
 }

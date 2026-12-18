@@ -7,6 +7,13 @@ const registryChanges = [];
 const suppressedEntries = new WeakSet();
 export function isRegisteredInChatPromptSuppressed(entry) { return Boolean(entry) && suppressedEntries.has(entry); }
 let currentMap = null, capability = null, lastCode = 'reorder-map-none';
+const requestMaps = new WeakMap();
+function readReorderMap(scope) { return scope === undefined ? currentMap : requestMaps.get(scope) ?? null; }
+function setReorderMap(scope, map) {
+    if (scope === undefined) currentMap = map;
+    else if (map) requestMaps.set(scope, map);
+    else requestMaps.delete(scope);
+}
 const isInt = v => Number.isInteger(v) && v >= 0;
 const identityOf = row => { const value = row?.extra?.[IDENTITY]?.uid; return typeof value === 'string' && value.length > 0 ? value : null; };
 const note = code => { lastCode = String(code); };
@@ -30,12 +37,17 @@ export function buildReorderMap({ nativeRows, rows, ownership } = {}) {
     }
     return { ok: true, code: 'REORDER-MAP-BUILT', nativeLength: nativeRows.length, projectedLength: rows.length, nativeIndexToProjected, identityToProjected, projectedToIdentity };
 }
-export function publishReorderMap(candidate) {
-    if (!candidate?.ok) { currentMap = null; note(candidate?.code ?? 'REORDER-MAP-NOT-PUBLISHED'); return false; }
-    currentMap = candidate; note('reorder-map-active'); return true;
+export function publishReorderMap(candidate, scope) {
+    setReorderMap(scope, candidate?.ok ? candidate : null);
+    note(candidate?.ok ? 'reorder-map-active' : candidate?.code ?? 'REORDER-MAP-NOT-PUBLISHED');
+    return Boolean(candidate?.ok);
 }
-export function publishProjectionMap({ nativeRows, rows, ownership } = {}) { return publishReorderMap(buildReorderMap({ nativeRows, rows, ownership })); }
-export function clearReorderMap(code = 'reorder-map-cleared') { currentMap = null; resolvedInChatDepth = null; note(code); }
+export function publishProjectionMap({ nativeRows, rows, ownership } = {}, scope) { return publishReorderMap(buildReorderMap({ nativeRows, rows, ownership }), scope); }
+export function clearReorderMap(code = 'reorder-map-cleared', scope) {
+    setReorderMap(scope, null);
+    if (scope === undefined) resolvedInChatDepth = null;
+    note(code);
+}
 export function beginRequestEpoch() { requestEpoch += 1; return requestEpoch; }
 export function endRequestEpoch() { requestEpoch += 1; return requestEpoch; }
 export function reorderMapStatus() {
@@ -49,10 +61,10 @@ export function resolveNextInChatDepth(depth) { const value = Number(depth); res
 export function takeResolvedInChatDepth() { const value = resolvedInChatDepth; resolvedInChatDepth = null; return value; }
 export function reorderProjectedIndex(identity) { return currentMap ? (currentMap.identityToProjected.get(identity) ?? null) : null; }
 export function nativeMessageUidToReorderedIndex(uid) { return reorderProjectedIndex(uid); }
-export function reorderedIndexToNativeMessageUid(index) { return currentMap ? (currentMap.projectedToIdentity.get(Number(index)) ?? null) : null; }
+export function reorderedIndexToNativeMessageUid(index, scope) { return readReorderMap(scope)?.projectedToIdentity.get(Number(index)) ?? null; }
 export function reorderExpectedDepth(identity) { const index = reorderProjectedIndex(identity); return index === null || !currentMap ? null : currentMap.projectedLength - 1 - index; }
-export function markRequestIntercepted(coreChat) { if (coreChat && (typeof coreChat === 'object' || typeof coreChat === 'function')) interceptedRequests.set(coreChat, requestEpoch); }
-export function wasRequestIntercepted(coreChat) { return Boolean(coreChat) && (typeof coreChat === 'object' || typeof coreChat === 'function') && interceptedRequests.get(coreChat) === requestEpoch; }
+export function markRequestIntercepted(coreChat, scope) { if (coreChat && (typeof coreChat === 'object' || typeof coreChat === 'function')) interceptedRequests.set(coreChat, scope ?? requestEpoch); }
+export function wasRequestIntercepted(coreChat, scope) { return Boolean(coreChat) && (typeof coreChat === 'object' || typeof coreChat === 'function') && interceptedRequests.get(coreChat) === (scope ?? requestEpoch); }
 // 尾锚换算：原生深度 d -> 原生下标 len-1-d -> 该消息在重排数组中的下标 -> 距新数组末端的条数。
 function tailAnchor(map, depth) {
     if (!isInt(depth)) return { state: 'skip', code: 'INVALID-DEPTH' };
@@ -62,11 +74,12 @@ function tailAnchor(map, depth) {
     if (projected === undefined) return { state: 'skip', code: 'ANCHOR-NOT-MAPPED' };
     return { state: 'ok', depth: map.projectedLength - 1 - projected, anchorNative: anchor, projected };
 }
-export function mapInChatPromptDepth(inChat, depth, key = null) {
+export function mapInChatPromptDepth(inChat, depth, scope) {
     const native = Number(depth);
     if (!inChat) return { state: 'ok', depth: native, code: 'NOT-IN-CHAT' };
-    if (!currentMap) return { state: 'ok', depth: native, code: 'NO-REORDER-MAP' };
-    const mapped = tailAnchor(currentMap, native);
+    const map = readReorderMap(scope);
+    if (!map) return { state: 'ok', depth: native, code: 'NO-REORDER-MAP' };
+    const mapped = tailAnchor(map, native);
     if (mapped.state !== 'ok') { note(mapped.code); return { state: 'skip', code: mapped.code }; }
     return { state: 'ok', depth: mapped.depth, code: mapped.depth === native ? 'IN-PLACE' : 'REORDERED', anchorNative: mapped.anchorNative, projected: mapped.projected };
 }
@@ -123,21 +136,21 @@ export function sweepRegisteredInChatPrompts(registry, isInChat) {
     }
     return { swept, skipped };
 }
-export function inChatConsumerMaxDepth(nativeMax, prompts, removedTail = 0) {
-    if (!currentMap) return nativeMax;
-    return Math.max(0, nativeMax - inChatConsumerRemovedTail(removedTail), ...prompts.map(prompt => prompt.injection_depth ?? 0));
+export function inChatConsumerMaxDepth(nativeMax, prompts, removedTail = 0, scope) {
+    if (!readReorderMap(scope)) return nativeMax;
+    return Math.max(0, nativeMax - inChatConsumerRemovedTail(removedTail, scope), ...prompts.map(prompt => prompt.injection_depth ?? 0));
 }
-export function inChatConsumerRemovedTail(removedTail = 0) {
-    return currentMap && isInt(removedTail) ? removedTail : 0;
+export function inChatConsumerRemovedTail(removedTail = 0, scope) {
+    return readReorderMap(scope) && isInt(removedTail) ? removedTail : 0;
 }
-export function inChatConsumerSourceDepths(depth, removedTail = 0) {
-    const offset = inChatConsumerRemovedTail(removedTail);
+export function inChatConsumerSourceDepths(depth, removedTail = 0, scope) {
+    const offset = inChatConsumerRemovedTail(removedTail, scope);
     return depth === 0 ? Array.from({ length: offset + 1 }, (_, i) => i) : [depth + offset];
 }
-export function mapAbsoluteInChatPrompts(prompts, removedTail = 0) {
+export function mapAbsoluteInChatPrompts(prompts, removedTail = 0, scope, copy = mapped => mapped) {
     return prompts.flatMap(prompt => {
-        const mapped = mapInChatPromptDepth(true, prompt.injection_depth);
-        return mapped.state === 'ok' ? [{ ...prompt, injection_depth: Math.max(0, mapped.depth - inChatConsumerRemovedTail(removedTail)) }] : [];
+        const mapped = mapInChatPromptDepth(true, prompt.injection_depth, scope);
+        return mapped.state === 'ok' ? [copy({ ...prompt, injection_depth: Math.max(0, mapped.depth - inChatConsumerRemovedTail(removedTail, scope)) }, prompt)] : [];
     });
 }
 export function installWorldInfoDepthBridge(candidate) {
@@ -149,15 +162,15 @@ export function worldInfoDepthBridgeStatus() {
     return Object.freeze({ installed: capability !== null, version: capability?.version ?? null, code: capability ? 'WORLD_INFO_DEPTH_BRIDGE_INSTALLED' : 'WORLD_INFO_DEPTH_BRIDGE_UNIMPLEMENTED' });
 }
 // 世界书 @D：无投影时原样；有投影而宿主无定位能力/定位不到 -> UNIMPLEMENTED/fail-closed（绝不按猜测深度注入）。
-export function mapWorldInfoDepthEntry(entry) {
-    const depth = Number(entry?.depth);
-    if (!currentMap) return { state: 'ok', depth, code: 'NO-REORDER-MAP' };
+export function mapWorldInfoDepthEntry(entry, scope) {
+    const depth = Number(entry?.depth), map = readReorderMap(scope);
+    if (!map) return { state: 'ok', depth, code: 'NO-REORDER-MAP' };
     if (!capability) { note('WORLD_INFO_DEPTH_BRIDGE_UNIMPLEMENTED'); return { state: 'unimplemented', code: 'WORLD_INFO_DEPTH_BRIDGE_UNIMPLEMENTED' }; }
     let located = null;
-    try { located = capability.locate(entry); } catch { note('WORLD_INFO_DEPTH_BRIDGE_ERROR'); return { state: 'unimplemented', code: 'WORLD_INFO_DEPTH_BRIDGE_ERROR' }; }
+    try { located = capability.locate(entry, scope); } catch { note('WORLD_INFO_DEPTH_BRIDGE_ERROR'); return { state: 'unimplemented', code: 'WORLD_INFO_DEPTH_BRIDGE_ERROR' }; }
     const identity = typeof located?.identity === 'string' && located.identity.length > 0 ? located.identity : null;
     if (identity === null) { note('WORLD_INFO_DEPTH_IDENTITY_UNPROVEN'); return { state: 'unimplemented', code: 'WORLD_INFO_DEPTH_IDENTITY_UNPROVEN' }; }
-    const projected = currentMap.identityToProjected.get(identity);
+    const projected = map.identityToProjected.get(identity);
     if (projected === undefined) { note('WORLD_INFO_DEPTH_IDENTITY_NOT-MAPPED'); return { state: 'unmapped', code: 'WORLD_INFO_DEPTH_IDENTITY_NOT-MAPPED', identity }; }
-    return { state: 'ok', depth: currentMap.projectedLength - 1 - projected, identity, projected, code: 'IDENTITY-MAPPED' };
+    return { state: 'ok', depth: map.projectedLength - 1 - projected, identity, projected, code: 'IDENTITY-MAPPED' };
 }

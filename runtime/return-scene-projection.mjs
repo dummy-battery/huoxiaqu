@@ -34,7 +34,7 @@ export function projectEffectiveHistoryV1(proof) {
     });
     const target = proof.targetSnapshot;
     return { ok: true, chatId: proof.chatId, ledgerRevision: proof.ledgerRevision,
-      frontierUid: proof.frontierId ?? proof.frontierUid, rows,
+      frontierUid: proof.frontierUid ?? proof.frontierId, rows,
       targetScene: proof.narrativeTarget ? { archiveId: target.archiveId, gameTime: target.gameTime,
         timelineId: target.timelineId, location: target.location, state: structuredClone(target.state) } : null };
   } catch { return { ok: false, code: 'FLOOR_HISTORY_PROJECTION_FAILED' }; }

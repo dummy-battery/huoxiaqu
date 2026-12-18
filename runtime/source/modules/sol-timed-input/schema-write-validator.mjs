@@ -39,7 +39,7 @@ function resolve(root, path) {
     }
     return node;
 }
-const scene = new Set(['地点', '关键标记', '关键决策', '气温', '附加环境', '环境音', '情境标志']);
+const scene = new Set(['地点', '关键决策', '气温', '附加环境', '环境音', '情境标志']);
 function addedSceneOwned(p) {
     return p[0] === '顶层' && p[1] === '潜行与索敌状态' && (p.length === 3 && ['警戒等级', '当前潜行状态', '最近感染者距离', '最近感染者方向'].includes(p[2]) || p.length === 4 && p[2] === '听觉状态' && ['当前响度', '环境音'].includes(p[3])) ||
         p[0] === '角色' && p[1] === '路人角色' && ['角色状态目击', '角色目击物品'].includes(p[3]) ||
@@ -60,8 +60,13 @@ export function makeSchemaWriteValidator(root, isReadonlyPath, { moduleMode = fa
             && Object.keys(raw).every(key => Object.hasOwn(normalized, key) && modulePreservesSubmitted(raw[key], normalized[key]));
         return canonical(raw) === canonical(normalized);
     };
+    const hasCalculatedItemState = (previous, path) => {
+        if (isReadonlyPath(path, null, previous) && (!isReadonlyPath(path) || path.at(-1) === '制作专属')) return true;
+        return previous !== null && typeof previous === 'object'
+            && Object.entries(previous).some(([key, item]) => hasCalculatedItemState(item, path.concat(key)));
+    };
     const readonlyCarry = (node, value, path, previous, defaults) => {
-        if (isReadonlyPath(path)) return canonical(value) === canonical(previous === undefined ? defaults : previous);
+        if (isReadonlyPath(path, null, previous)) return canonical(value) === canonical(previous === undefined ? defaults : previous);
         node = unwrap(node);
         const definition = node?._zod?.def ?? node?._def;
         if (!definition) return false;
@@ -69,7 +74,7 @@ export function makeSchemaWriteValidator(root, isReadonlyPath, { moduleMode = fa
             const parsed = option.safeParse(value), fallback = option.safeParse(stripOwned(value, path));
             return parsed.success && modulePreservesSubmitted(value, parsed.data) && readonlyCarry(option, parsed.data, path, previous, fallback.success ? fallback.data : undefined);
         });
-        if (!value || typeof value !== 'object') return true;
+        if (!value || typeof value !== 'object') return !hasCalculatedItemState(previous, path);
         if (Array.isArray(value)) {
             if (definition.type !== 'array' && !['any', 'unknown'].includes(definition.type)) return false;
             const old = Array.isArray(previous) ? previous : [], element = definition.element ?? node;
@@ -80,13 +85,14 @@ export function makeSchemaWriteValidator(root, isReadonlyPath, { moduleMode = fa
             return value.every((row, index) => {
                 const p = path.concat(String(index)), key = identityKey(row), id = key && typeof row[key] === 'string' ? row[key] : '';
                 const matches = key ? old.filter(item => item && item[key] === id && id) : [];
-                const prior = key ? matches.length === 1 ? matches[0] : undefined : old[index];
+                const indexed = old[index], indexedKey = identityKey(indexed);
+                const prior = id ? matches[0] : indexedKey && indexed[indexedKey] ? undefined : indexed;
                 const fallback = element.safeParse(stripOwned(row, p));
                 return readonlyCarry(element, row, p, prior, fallback.success ? fallback.data : undefined);
             });
         }
         const old = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};
-        if (Object.keys(old).some(key => !Object.hasOwn(value, key) && isReadonlyPath(path.concat(key)))) return false;
+        if (Object.keys(old).some(key => !Object.hasOwn(value, key) && (isReadonlyPath(path.concat(key)) || hasCalculatedItemState(old[key], path.concat(key))))) return false;
         return Object.entries(value).every(([key, item]) => {
             const child = definition.type === 'object' ? node.shape?.[key] : definition.type === 'record' ? definition.valueType : ['any', 'unknown'].includes(definition.type) ? node : null;
             return !!child && readonlyCarry(child, item, path.concat(key), Object.hasOwn(old, key) ? old[key] : undefined, defaults?.[key]);
@@ -125,7 +131,7 @@ export function makeSchemaWriteValidator(root, isReadonlyPath, { moduleMode = fa
             if (owned.some(old => submitted.filter(row => row._来源 === old._来源 && canonical(row) === canonical(old)).length !== 1))
                 return bad('environment input omits trusted script factor');
         }
-        if (isReadonlyPath(path))
+        if (isReadonlyPath(path, trustedBase))
             return bad('script-owned path: ' + path.join('.'));
         if (channel === '现场' && !sceneOwned(path) || channel === '解析助手' && sceneOwned(path))
             return bad('wrong actual field owner: ' + path.join('.'));
@@ -167,13 +173,14 @@ export function makeSchemaWriteValidator(root, isReadonlyPath, { moduleMode = fa
                 const defaults = matched ? null : element.safeParse(stripOwned(value[i], p));
                 if (!matched && !defaults.success) return bad('new item defaults unproven');
                 const expected = matched ?? defaults.data;
-                if (canonical(ownedImage(submitted.data, p)) !== canonical(ownedImage(expected, p)))
+                if (canonical(ownedImage(submitted.data, p)) !== canonical(ownedImage(expected, p))
+                    || !readonlyCarry(element, submitted.data, p, matched, defaults?.data))
                     return bad('item script state is forged or changed');
             }
         }
         const checkChildren = (v, p) => {
             if (itemArray && p.length === path.length) return true;
-            if (isReadonlyPath(p))
+            if (isReadonlyPath(p, trustedBase))
                 return environment && p.at(-1) === '_来源';
             if (channel === '解析助手' && addedSceneOwned(p))
                 return false;
@@ -219,7 +226,7 @@ export function makeSchemaWriteValidator(root, isReadonlyPath, { moduleMode = fa
             const scriptLeaves = (v, p) => v && typeof v === 'object' && Object.entries(v).some(([key, x]) => isReadonlyPath(p.concat(key)) || scriptLeaves(x, p.concat(key)));
             if (scriptLeaves(existing, path)) return bad('existing copper script state cannot be replaced');
         }
-        if (!environment && !copper && !itemArray && readonlySchemaDescendant(node, path, 0))
+        if (!environment && !copper && !itemArray && readonlySchemaDescendant(node, path, 0, p => isReadonlyPath(p, trustedBase)))
             return bad('ancestor replacement could delete script-owned state');
         return { ok: true, normalized: parsed.data };
     };
